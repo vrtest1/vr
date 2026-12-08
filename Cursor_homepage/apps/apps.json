@@ -1,0 +1,354 @@
+[
+ {
+  "dir": "offroaddrive",
+  "title": "オフロード・ドライブ",
+  "cat": "game",
+  "desc": "4WD のピックアップで、草原や湖のまわりを自由に走るドライブ。マルチプレイ対応。",
+  "thumb": "apps/thumbs/offroaddrive.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/offroaddrive/"
+ },
+ {
+  "dir": "Nur_multi",
+  "title": "NORDSCHLEIFE / Multi",
+  "cat": "game",
+  "desc": "みんなで同じ北コースを走れるマルチプレイ版。",
+  "thumb": "apps/thumbs/Nur_multi.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/Nur_multi/"
+ },
+ {
+  "dir": "musespark_racing",
+  "title": "MuseSpark OutRun",
+  "cat": "game",
+  "desc": "夕日の海岸線を走る、疑似3Dのレトロなレースゲーム。",
+  "thumb": "apps/thumbs/musespark_racing.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/musespark_racing/"
+ },
+ {
+  "dir": "tankAR",
+  "title": "バトルシティー 3D WebXR",
+  "cat": "game",
+  "desc": "戦車ゲームを3Dにして、AR で机の上に出せるようにしたもの。",
+  "thumb": "apps/thumbs/tankAR.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/tankAR/"
+ },
+ {
+  "dir": "StarrSol",
+  "title": "メガミソルジャー",
+  "cat": "game",
+  "desc": "オリジナルのブラウザゲーム。",
+  "thumb": "apps/thumbs/StarrSol.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/StarrSol/"
+ },
+ {
+  "dir": "scrollaction",
+  "title": "Super Scroll Adventure",
+  "cat": "game",
+  "desc": "横スクロールのアクションゲーム。",
+  "thumb": "apps/thumbs/scrollaction.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/scrollaction/"
+ },
+ {
+  "dir": "tetris_ai_26",
+  "title": "Neon Tetris",
+  "cat": "game",
+  "desc": "ネオンカラーの落ちものパズル。スマホ版もあり。",
+  "thumb": "apps/thumbs/tetris_ai_26.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/tetris_ai_26/"
+ },
+ {
+  "dir": "ballgame",
+  "title": "NEON BREAKER",
+  "cat": "game",
+  "desc": "スワイプで遊ぶ、ネオンのブロック崩し。",
+  "thumb": "apps/thumbs/ballgame.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/ballgame/"
+ },
+ {
+  "dir": "BeyTest",
+  "title": "BEYBLADE 3D",
+  "cat": "game",
+  "desc": "物理で動くベーゴマのバトル。アタック・ディフェンスなど4タイプ。",
+  "thumb": "apps/thumbs/BeyTest.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/BeyTest/bey4.html"
+ },
+ {
+  "dir": "AquaRing",
+  "title": "AQUA RING",
+  "cat": "game",
+  "desc": "水の中で輪っかを入れる、懐かしのウォーターゲーム。",
+  "thumb": "apps/thumbs/AquaRing.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/AquaRing/"
+ },
+ {
+  "dir": "english_quiz",
+  "title": "Idiom Master",
+  "cat": "game",
+  "desc": "英語の成句（イディオム）クイズ。3つの難易度。",
+  "thumb": "apps/thumbs/english_quiz.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/english_quiz/"
+ },
+ {
+  "dir": "pgod_minato",
+  "title": "ゴジラ みなとみらい",
+  "cat": "game",
+  "desc": "みなとみらいの3D都市に怪獣が現れるシミュレーション。",
+  "thumb": "apps/thumbs/pgod_minato.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/pgod_minato/"
+ },
+ {
+  "dir": "pgod_tower",
+  "title": "ゴジラ 東京タワー編",
+  "cat": "game",
+  "desc": "東京タワー周辺の3D都市が舞台の怪獣シミュレーション。",
+  "thumb": "apps/thumbs/pgod_tower.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/pgod_tower/"
+ },
+ {
+  "dir": "astra_aquarium_mid",
+  "title": "BLUE VAULT",
+  "cat": "3d",
+  "desc": "巨大な海洋展示槽を泳ぐ魚たちを眺める3D水族館。",
+  "thumb": "apps/thumbs/astra_aquarium_mid.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/astra_aquarium_mid/"
+ },
+ {
+  "dir": "ember",
+  "title": "EMBER 焚き火",
+  "cat": "3d",
+  "desc": "薪を組み、風を感じ、火を育てる。操作できる焚き火。",
+  "thumb": "apps/thumbs/ember.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/ember/"
+ },
+ {
+  "dir": "ember_eco",
+  "title": "EMBER ECO",
+  "cat": "3d",
+  "desc": "焚き火の軽量版。",
+  "thumb": "apps/thumbs/ember_eco.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/ember_eco/"
+ },
+ {
+  "dir": "volt",
+  "title": "VOLT 雷雨",
+  "cat": "3d",
+  "desc": "箱根・芦ノ湖に降るリアルな雷雨。",
+  "thumb": "apps/thumbs/volt.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/volt/"
+ },
+ {
+  "dir": "volt_poi",
+  "title": "VOLT POI",
+  "cat": "3d",
+  "desc": "芦ノ湖の雷雨に、お店などの地点を重ねたもの。",
+  "thumb": "apps/thumbs/volt_poi.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/volt_poi/"
+ },
+ {
+  "dir": "disaster",
+  "title": "VOLT Disaster",
+  "cat": "3d",
+  "desc": "箱根・芦ノ湖を舞台にした災害情報の3Dビューア。",
+  "thumb": "apps/thumbs/disaster.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/disaster/"
+ },
+ {
+  "dir": "disaster_volcano",
+  "title": "VOLT Volcano",
+  "cat": "3d",
+  "desc": "噴火と噴煙を3Dで見るビューア。",
+  "thumb": "apps/thumbs/disaster_volcano.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/disaster_volcano/"
+ },
+ {
+  "dir": "cosmoclock21",
+  "title": "コスモクロック21",
+  "cat": "3d",
+  "desc": "みなとみらいの大観覧車を、リアルタイムの3Dで再現。",
+  "thumb": "apps/thumbs/cosmoclock21.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/cosmoclock21/"
+ },
+ {
+  "dir": "WeatherGlobe",
+  "title": "LIVE EARTH XR",
+  "cat": "3d",
+  "desc": "地球儀の上で、いまの天気を見るプロトタイプ。",
+  "thumb": "apps/thumbs/WeatherGlobe.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/WeatherGlobe/"
+ },
+ {
+  "dir": "WeatherGlobal",
+  "title": "EARTH WEATHER XR",
+  "cat": "3d",
+  "desc": "気象衛星の画像を重ねた地球のプロトタイプ。",
+  "thumb": "apps/thumbs/WeatherGlobal.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/WeatherGlobal/"
+ },
+ {
+  "dir": "pink",
+  "title": "Prism 分光実験室",
+  "cat": "3d",
+  "desc": "プリズムで光が分かれる様子を確かめる実験。",
+  "thumb": "apps/thumbs/pink.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/pink/"
+ },
+ {
+  "dir": "walkman3d",
+  "title": "TPS-L2風 3Dビューアー",
+  "cat": "3d",
+  "desc": "初代ウォークマン風のプレーヤーを3Dで。",
+  "thumb": "apps/thumbs/walkman3d.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/walkman3d/"
+ },
+ {
+  "dir": "OpusMecha",
+  "title": "UNITAS 6497",
+  "cat": "clock",
+  "desc": "懐中時計のムーブメント UNITAS 6497 を3Dで。",
+  "thumb": "apps/thumbs/OpusMecha.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/OpusMecha/"
+ },
+ {
+  "dir": "nhk_clock",
+  "title": "NHK時計 青色",
+  "cat": "clock",
+  "desc": "昔テレビで見た、青い NHK 時計。",
+  "thumb": "apps/thumbs/nhk_clock.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/nhk_clock/"
+ },
+ {
+  "dir": "mili_clock",
+  "title": "ミリ秒時計",
+  "cat": "clock",
+  "desc": "ミリ秒まで表示する時計。",
+  "thumb": "apps/thumbs/mili_clock.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/mili_clock/"
+ },
+ {
+  "dir": "pomodoro_timer",
+  "title": "30/5 Timer",
+  "cat": "clock",
+  "desc": "30分集中して5分休む、ポモドーロのタイマー。",
+  "thumb": "apps/thumbs/pomodoro_timer.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/pomodoro_timer/"
+ },
+ {
+  "dir": "RepeatTimer",
+  "title": "Repeat Timer",
+  "cat": "clock",
+  "desc": "作業と休憩を決めた回数くり返すタイマー。",
+  "thumb": "apps/thumbs/RepeatTimer.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/RepeatTimer/RepeatTimer.html"
+ },
+ {
+  "dir": "myaku",
+  "title": "脈拍チェッカー",
+  "cat": "clock",
+  "desc": "15秒数えて、脈拍（BPM）を測る。",
+  "thumb": "apps/thumbs/myaku.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/myaku/bpm_15sec_counter.html"
+ },
+ {
+  "dir": "YokohamaWeather",
+  "title": "横浜の天気予報",
+  "cat": "tool",
+  "desc": "横浜の天気を、電光掲示板のような絵で表示する。",
+  "thumb": "apps/thumbs/YokohamaWeather.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/YokohamaWeather/"
+ },
+ {
+  "dir": "808",
+  "title": "808 COWBELL",
+  "cat": "sound",
+  "desc": "タップでテンポを合わせて鳴らす、808 のカウベル。",
+  "thumb": "apps/thumbs/808.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/808/"
+ },
+ {
+  "dir": "morse",
+  "title": "Morse Code Input",
+  "cat": "sound",
+  "desc": "モールス信号を入力して、文字にする。",
+  "thumb": "apps/thumbs/morse.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/morse/"
+ },
+ {
+  "dir": "737alarm",
+  "title": "Boeing 737 Alarm Buttons",
+  "cat": "sound",
+  "desc": "ボーイング737の警報音を鳴らすボタン集。",
+  "thumb": "apps/thumbs/737alarm.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/737alarm/"
+ },
+ {
+  "dir": "tirori",
+  "title": "ティロリ",
+  "cat": "sound",
+  "desc": "途切れずにくり返す音と、止める音。",
+  "thumb": "apps/thumbs/tirori.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/tirori/"
+ },
+ {
+  "dir": "CameraColor",
+  "title": "カメラ色抽出",
+  "cat": "camera",
+  "desc": "カメラに映った色を取り出して、色の名前を表示する。",
+  "thumb": "apps/thumbs/CameraColor.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/CameraColor/"
+ },
+ {
+  "dir": "silhouette_cam",
+  "title": "シルエットカメラ",
+  "cat": "camera",
+  "desc": "人をシルエットにして写すカメラ。",
+  "thumb": "apps/thumbs/silhouette_cam.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/silhouette_cam/"
+ },
+ {
+  "dir": "NullNull",
+  "title": "null² カレイド",
+  "cat": "camera",
+  "desc": "カメラや動画を万華鏡と遅れた鏡にして、音に合わせて動かす。",
+  "thumb": "apps/thumbs/NullNull.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/NullNull/nullnull_kaleido.html"
+ },
+ {
+  "dir": "Grok4Gaming",
+  "title": "Gaming Color Shift",
+  "cat": "camera",
+  "desc": "画面の色がゲーミングに移り変わる。",
+  "thumb": "apps/thumbs/Grok4Gaming.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/Grok4Gaming/"
+ },
+ {
+  "dir": "seamlessPics",
+  "title": "角度で画像切り替え",
+  "cat": "camera",
+  "desc": "スマホの傾きで、画像がなめらかに切り替わる。",
+  "thumb": "apps/thumbs/seamlessPics.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/seamlessPics/"
+ },
+ {
+  "dir": "shimajiro",
+  "title": "腕ぐるぐるデモ",
+  "cat": "camera",
+  "desc": "マルチタッチで腕をぐるぐる回すデモ。",
+  "thumb": "apps/thumbs/shimajiro.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/shimajiro/"
+ },
+ {
+  "dir": "simplegoogle",
+  "title": "Google クラシック検索",
+  "cat": "tool",
+  "desc": "AI の要約なしで Google 検索する（udm=14）。",
+  "thumb": "apps/thumbs/simplegoogle.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/simplegoogle/"
+ },
+ {
+  "dir": "StreetViewer",
+  "title": "いきなりストリートビュー",
+  "cat": "tool",
+  "desc": "今いる場所のストリートビューを、すぐ開く。",
+  "thumb": "apps/thumbs/StreetViewer.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/StreetViewer/"
+ }
+]

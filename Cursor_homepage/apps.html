@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>アプリ一覧 - Mizzmayo portal</title>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        .apps-page { padding-top: 6rem; padding-bottom: 4rem; }
+        .apps-lead { text-align: center; color: #ccc; margin: -1rem 0 1.5rem; }
+        .apps-tools { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; align-items: center; margin-bottom: 2rem; }
+        .chip { background: var(--card-background); border: 1px solid rgba(255,255,255,.18); color: #fff;
+                padding: .4rem 1rem; border-radius: 999px; cursor: pointer; font: inherit; font-size: .9rem; }
+        .chip.on { background: linear-gradient(45deg, var(--gradient-start), var(--gradient-end)); border-color: transparent; }
+        .search { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); color: #fff;
+                  padding: .45rem 1rem; border-radius: 999px; font: inherit; font-size: .9rem; width: 14rem; }
+        .search::placeholder { color: #999; }
+        .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1.5rem; }
+        .app-card { display: flex; flex-direction: column; text-decoration: none; color: inherit; overflow: hidden;
+                    padding: 0; transition: transform .25s ease, box-shadow .25s ease; }
+        .app-card:hover { transform: translateY(-6px); box-shadow: 0 12px 40px rgba(108,99,255,.45); }
+        .app-thumb { aspect-ratio: 16 / 10; width: 100%; object-fit: cover; display: block; background: #111; }
+        .app-noshot { aspect-ratio: 16 / 10; display: flex; align-items: center; justify-content: center; font-weight: 700;
+                      font-size: 1.3rem; background: linear-gradient(135deg, #2b2650, #4a2238); }
+        .app-body { padding: 1rem 1.2rem 1.2rem; display: flex; flex-direction: column; gap: .4rem; flex: 1; }
+        .app-cat { font-size: .75rem; color: #4ecdc4; letter-spacing: .05em; }
+        .app-title { font-size: 1.1rem; font-weight: 700; line-height: 1.35; }
+        .app-desc { font-size: .88rem; color: #ccc; line-height: 1.5; }
+        .app-empty { text-align: center; color: #999; padding: 3rem 0; }
+        .back { display: block; text-align: center; margin-top: 2.5rem; }
+    </style>
+</head>
+<body>
+    <nav class="glass-nav">
+        <div class="container">
+            <div class="logo"><a href="index.html" class="logo-text">Mizzmayo portal</a></div>
+            <ul>
+                <li><a href="index.html">ホーム</a></li>
+                <li><a href="apps.html">アプリ一覧</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container apps-page">
+        <h2 class="section-title">アプリ一覧</h2>
+        <p class="apps-lead" id="count">ゲーム、3D、時計、カメラなど</p>
+        <div class="apps-tools" id="tools">
+            <input class="search" id="q" type="search" placeholder="名前や説明で探す">
+        </div>
+        <div class="app-grid" id="grid"></div>
+        <p class="app-empty" id="empty" hidden>見つかりませんでした</p>
+        <div class="back"><a class="neo-button" href="index.html">ホームへ戻る</a></div>
+    </div>
+
+    <script>
+    // The list lives in apps/apps.json: {dir, title, cat, desc, url, thumb}. Thumbs are 640x400 JPEGs in apps/thumbs/.
+    const CATS = [["all", "すべて"], ["game", "ゲーム"], ["3d", "3D・景色"], ["clock", "時計・タイマー"],
+                  ["sound", "音"], ["camera", "カメラ・センサー"], ["tool", "便利ツール"]];
+    const NAMES = Object.fromEntries(CATS);
+    let apps = [], cat = "all";
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+    function render() {
+        const q = $("q").value.trim().toLowerCase();
+        const list = apps.filter(a => (cat === "all" || a.cat === cat) &&
+            (!q || (a.title + " " + a.desc + " " + a.dir).toLowerCase().includes(q)));
+        $("grid").innerHTML = list.map(a => `
+            <a class="app-card glass-card" href="${esc(a.url)}" target="_blank" rel="noopener">
+                ${a.thumb ? `<img class="app-thumb" src="${esc(a.thumb)}" alt="" loading="lazy">`
+                          : `<div class="app-noshot">${esc(a.title)}</div>`}
+                <div class="app-body">
+                    <div class="app-cat">${esc(NAMES[a.cat] || "")}</div>
+                    <div class="app-title">${esc(a.title)}</div>
+                    <div class="app-desc">${esc(a.desc)}</div>
+                </div>
+            </a>`).join("");
+        $("empty").hidden = list.length > 0;
+    }
+
+    fetch("apps/apps.json").then(r => r.json()).then(data => {
+        apps = data;
+        $("count").textContent = `ゲーム、3D、時計、カメラなど ${apps.length} 本`;
+        const tools = $("tools");
+        CATS.forEach(([key, label]) => {
+            const b = document.createElement("button");
+            b.className = "chip" + (key === cat ? " on" : "");
+            b.textContent = label;
+            b.onclick = () => { cat = key; tools.querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x === b)); render(); };
+            tools.insertBefore(b, $("q"));
+        });
+        $("q").addEventListener("input", render);
+        render();
+    }).catch(() => { $("count").textContent = "一覧を読み込めませんでした"; });
+    </script>
+</body>
+</html>
