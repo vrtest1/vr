@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>グリーンモレイの水槽</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%90%8D%3C/text%3E%3C/svg%3E">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1230; overflow: hidden; font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif; }
+  canvas { display: block; }
+  #ui { position: fixed; left: 16px; bottom: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+  #ui button { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35); background: rgba(10,20,60,.55); color: #fff; cursor: pointer; backdrop-filter: blur(6px); }
+  #ui button:hover { background: rgba(40,70,160,.7); }
+  #ui button.on { background: rgba(70,140,230,.8); }
+  #title { position: fixed; left: 16px; top: 14px; color: #e8f1ff; text-shadow: 0 1px 3px #000a; pointer-events: none; }
+  #title b { font-size: 18px; letter-spacing: .05em; }
+  #title span { display: block; font-size: 12px; opacity: .8; margin-top: 2px; }
+  #msg { position: fixed; inset: 0; display: grid; place-items: center; color: #cfe0ff; font-size: 15px; pointer-events: none; white-space: pre-wrap; text-align: center; }
+</style>
+<script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="title"><b>グリーンモレイの水槽</b><span>ドラッグで見る向きを変えられます　ガラスをタップすると見に来ます</span></div>
+<div id="ui">
+  <button id="bFree">自由</button>
+  <button id="bHome">定位置</button>
+  <button id="bCruise">回遊</button>
+  <button id="bHide">隠れる</button>
+  <button id="bFeed">えさをあげる</button>
+  <button id="bView">視点を戻す</button>
+  <button id="bNight">夜</button>
+  <button id="bClean">クリーン</button>
+  <button id="bSound">音：オフ</button>
+  <button id="bQuality">画質：自動</button>
+</div>
+<div id="msg">読み込み中…</div>
+<script type="module" src="./tank.js"></script>
+</body>
+</html>
