@@ -1325,7 +1325,15 @@ function updateFish(dt) {
   // 形は道すじだけで決める（重なると顔がゆがむ）
   { const u = fish.mesh.uniforms;
     u.uNeck.value.set(0, 0.23, 0.43, 0); u.uSwim.value.y = 0; u.uSwim.value.z = 0;
-    u.uLookAt.value = 0; u.uFloor.value = 0; u.uBend2.value.x = 0; u.uBend3.value.set(0, 0, 0, 0); }
+    u.uLookAt.value = 0; u.uFloor.value = 0; u.uBend2.value.x = 0; u.uBend3.value.set(0, 0, 0, 0);
+    // ひれを根元から丸ごと左右に傾ける動き・ばらばらにはためく動きはやめ、頭から尾へ流れる波にする
+    u.uFinMove.value.y = 0; u.uFinMove.value.w = 0; u.uFlut.value.z = 0;
+    // ひれを周期的にたたむ・広げる動き（パタパタ）と気まぐれな動き、キットの細かいはためきも止める（ひれは下の波だけで動かす）
+    u.uFinMove2.value.x = 0; u.uFinMove2.value.z = 0; u.uFlut.value.y = 0;
+    // 普段（じっとしているとき）はごくゆっくり小さく、泳ぐときだけ大きく速く。切り替わりは少しずつ
+    ribFast += (Math.min(1, speed / 0.25) - ribFast) * Math.min(1, dt * 2);
+    ribPhase = (ribPhase + dt * (0.12 + 2.0 * ribFast)) % 1000;   // 1 秒あたりの波の数
+    ribU.value.set(0.1 + 0.5 * ribFast, ribPhase, 3.5, ribH); }
   if (biteT > 0) { biteT -= dt; fish.mesh.mouth(0.9); } else fish.mesh.mouth(0);
   samplePath();
   // 食べるとき：口を開けると同時に、頭ごとぐっと前へ突き出して、ゆっくり戻す
@@ -1398,6 +1406,76 @@ fish.object.traverse((o) => {
   m.customProgramCacheKey = () => (prevK ? prevK.call(m) : '') + '|wrinkle';
   m.needsUpdate = true;
 });
+// ---- ひれの波：背びれ〜尾びれ〜しりびれ（1 枚つながり）に、頭から尾へ流れる波を立てる ----
+// ひれの縁ほど大きく横へ動き、根元は体についたまま。ひれは格子の板を写真の透明さで切り抜いたものなので、
+// 「体の面からどれだけ離れているか」で動きの大きさを決める。体の面の高さは前後の位置ごとに調べて表（uRibP）にしておく
+const RIB_N = 48;
+const ribU = { value: new THREE.Vector4(0, 0, 0, 0) };              // x：強さ（ひれの高さに対する割合）、y：波の進み、z：体の長さあたりの波の数、w：ひれの高さ
+const ribP = { value: Array.from({ length: RIB_N }, () => new THREE.Vector2()) };   // 体の上の面・下の面の高さ
+let ribH = 0;
+const ribX = { value: new THREE.Vector2() };                         // 表の頭側の端・尾側の端（模型の x）
+{
+  let g = null, most = 0;           // 体もひれも入っている模型（細かいほう）で調べる
+  fish.object.traverse((o) => {
+    if (!o.isMesh || !o.geometry.getAttribute('_fin')) return;
+    const n = o.geometry.getAttribute('position').count;
+    if (n > most) { most = n; g = o.geometry; }
+  });
+  const pos = g.getAttribute('position'), fin = g.getAttribute('_fin');
+  let x0 = Infinity, x1 = -Infinity;
+  for (let i = 0; i < pos.count; i++) { x0 = Math.min(x0, pos.getX(i)); x1 = Math.max(x1, pos.getX(i)); }
+  const bt = new Float32Array(RIB_N).fill(-Infinity), bb = new Float32Array(RIB_N).fill(Infinity);
+  const ft = new Float32Array(RIB_N).fill(-Infinity), fb = new Float32Array(RIB_N).fill(Infinity);
+  for (let i = 0; i < pos.count; i++) {
+    const part = Math.round(fin.getX(i)), y = pos.getY(i);
+    const k = Math.min(RIB_N - 1, Math.max(0, Math.round((x1 - pos.getX(i)) / (x1 - x0) * (RIB_N - 1))));
+    if (part === 0) { bt[k] = Math.max(bt[k], y); bb[k] = Math.min(bb[k], y); }
+    else if (part === 1) { ft[k] = Math.max(ft[k], y); fb[k] = Math.min(fb[k], y); }
+  }
+  // 体の無い所（尾の先の外）は、いちばん近い体の値を使う
+  for (let k = 0; k < RIB_N; k++) if (!isFinite(bt[k])) {
+    for (let d = 1; d < RIB_N; d++) {
+      const j = [k - d, k + d].find((j) => j >= 0 && j < RIB_N && isFinite(bt[j]));
+      if (j !== undefined) { bt[k] = bt[j]; bb[k] = bb[j]; break; }
+    }
+  }
+  // ひれの高さ：ひれのある所の「ひれの最高点 − 体の上の面」のまん中の値
+  const hs = [];
+  for (let k = 0; k < RIB_N; k++) { if (isFinite(ft[k]) && ft[k] > bt[k]) hs.push(ft[k] - bt[k]); ribP.value[k].set(bt[k], bb[k]); }
+  hs.sort((a, b) => a - b);
+  ribH = hs.length ? hs[hs.length >> 1] : 0;
+  ribX.value.set(x1, x0);
+}
+const RIB_V = `
+if (part == 1.0 && uRib.x > 0.0) {
+  float rx = clamp((uRibX.x - position.x) / (uRibX.x - uRibX.y), 0.0, 1.0) * float(RIB_N - 1);
+  int ri = int(floor(rx)), rj = min(ri + 1, RIB_N - 1);
+  vec2 rP = mix(uRibP[ri], uRibP[rj], fract(rx));                    // そこでの体の上の面・下の面
+  float rH = uRib.w;
+  float rW = clamp((position.y >= 0.5 * (rP.x + rP.y) ? position.y - rP.x : rP.y - position.y) / max(rH, 1e-5), 0.0, 1.0);   // 根元 0 → 縁 1
+  float rS = (uSnout - position.x) / uLen;                          // 頭から尾へ 0 → 1
+  float rTh = 6.2831853 * (uRib.y - uRib.z * rS);
+  float rA = uRib.x * rH * pow(rW, 1.3);
+  fishP.z += rA * sin(rTh);
+  objectNormal = normalize(vec3(objectNormal.x - rA * cos(rTh) * 6.2831853 * uRib.z / uLen * objectNormal.z, objectNormal.y, objectNormal.z));
+}
+float jw = part == 8.0`;
+fish.object.traverse((o) => {
+  // 半透明に重ねて描くひれ（キットが作る写し）にも同じ動きを入れる
+  if (!o.isMesh || !o.material.isMeshStandardMaterial || o.material.userData.ribbon) return;
+  o.material.userData.ribbon = true;
+  const m = o.material, prevC = m.onBeforeCompile, prevK = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => {
+    prevC.call(m, sh, r);
+    Object.assign(sh.uniforms, { uRib: ribU, uRibP: ribP, uRibX: ribX });
+    if (!sh.vertexShader.includes('float jw = part == 8.0')) { console.warn('ひれの波：シェーダーを書きかえられませんでした'); return; }
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n#define RIB_N ${RIB_N}\nuniform vec4 uRib;\nuniform vec2 uRibP[RIB_N];\nuniform vec2 uRibX;`)
+      .replace('float jw = part == 8.0', RIB_V);
+  };
+  m.customProgramCacheKey = () => (prevK ? prevK.call(m) : '') + '|ribbon';
+  m.needsUpdate = true;
+});
+let ribPhase = 0, ribFast = 0;
 scene.add(fish.object);
 fish.setMotion('hover');
 kibi = createFish('kibinago', 8);          // 冷凍のキビナゴ（動かさない）
@@ -1531,32 +1609,66 @@ function addBubble(d, sr, i0, r, amp) {
 const normRms = (d, target) => {
   let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
   const g = target / Math.sqrt(s / d.length || 1); for (let i = 0; i < d.length; i++) d[i] *= g;
+  return g;
 };
-// エアストーンの細かい泡の柱：たくさんの小さな泡の音と、水面ではじけるしゃわしゃわ（左右で別の音にして広がりを出す）
+// エアストーンの泡の柱：水槽の外で聞こえるのは、おもに水面で泡がはじけて水が跳ねる音（しゃー・ちゃぷちゃぷ）。
+// 泡そのものの「ぽこ」は、その下に小さく混ぜるだけにする（強いと電子音のように聞こえる）。左右で別の音にして広がりを出す
 function fizzBuf(ctx, sec) {
   const sr = ctx.sampleRate, len = sr * sec, b = ctx.createBuffer(2, len, sr);
+  const exp = (rate) => -Math.log(1 - Math.random()) / rate;
+  const kOf = (hz) => 1 - Math.exp(-2 * Math.PI * hz / sr);   // 係数は音の細かさ（sampleRate）によらないように、高さから決める
+  // 3 つの音は別々に作り、それぞれの大きさ（RMS）をこの値にして混ぜる。
+  // 水面のざわざわは強いと風の音のように聞こえるので控えめに。ちゃぷ・ぽこは、ユーザーが「かなりリアル」と言った版の比のまま
+  // （ちゃぷを 0.5 に下げても「雨音」は変わらなかったので戻した）
+  const MIX = { surf: 0.32, chap: 0.65, poko: 0.4 };
   for (let ch = 0; ch < 2; ch++) {
     const d = b.getChannelData(ch);
-    // 泡の出方は一定でなく、ゆっくり多くなったり少なくなったりする
-    let t = 0, surge = 1, surgeT = 0;
-    while (t < sec) {
-      if (t > surgeT) { surge = 0.6 + Math.random() * 0.8; surgeT = t + 0.2 + Math.random() * 0.8; }
-      t += -Math.log(1 - Math.random()) / (260 * surge);
-      const r = 0.45 + 2.0 * Math.pow(Math.random(), 2.2);      // 小さい泡ほど多い
-      addBubble(d, sr, Math.floor(t * sr) % len, r, Math.pow(r, 1.3) * (0.2 + 0.8 * Math.random()));
-    }
-    // 水面ではじける：ごく短い雑音の粒（高い音だけ）
-    t = 0;
-    while (t < sec) {
-      t += -Math.log(1 - Math.random()) / 70;
-      const i0 = Math.floor(t * sr), n = Math.floor(sr * (0.002 + Math.random() * 0.01)), a = 0.4 + Math.random() * 1.2;
-      let prev = 0;
-      for (let k = 0; k < n; k++) {
-        const w = Math.random() * 2 - 1, hp = w - prev; prev = w;              // 低い音を落とす
-        d[(i0 + k) % len] += a * hp * Math.exp(-6 * k / n) * 0.5;
+    // 1) 水面のざわざわ：こもった雑音の強さが、ゆっくりなめらかに揺れる（細かく速く変えると「ザザー」というノイズに聞こえる）
+    const s1 = new Float32Array(len);
+    {
+      let lp1 = 0, lp2 = 0, env = 0, tgt = 0.5, nextT = 0;
+      const kEnv = 1 - Math.exp(-1 / (sr * 0.06));          // 強さは約 0.06 秒かけて変わる
+      const k1 = kOf(1600), k2 = kOf(230);                   // 約 230〜1600Hz の雑音
+      for (let i = 0; i < len; i++) {
+        if (i >= nextT) { tgt = 0.3 + 0.7 * Math.pow(Math.random(), 1.5); nextT = i + sr * (0.08 + Math.random() * 0.17); }
+        env += kEnv * (tgt - env);
+        const w = Math.random() * 2 - 1;
+        lp1 += k1 * (w - lp1); lp2 += k2 * (w - lp2);
+        s1[i] = (lp1 - lp2) * env;
       }
     }
-    normRms(d, 1);
+    // 2) ちゃぷ：水滴が跳ねて落ちる、色（高さ）のばらばらな短い雑音
+    //    （低くやわらかくすると、かえって傘に打ちつける雨のように聞こえた。高さはこのまま）
+    //    粒がまばらで、ときどき大きな粒が立つと雨粒のように聞こえるので、細かい粒をたくさん、大きさをそろえて鳴らす
+    //    （前は 110 個/秒・大きさ 0.3〜2.5）
+    const s2 = new Float32Array(len);
+    {
+      let t = 0;
+      while (t < sec) {
+        t += exp(320);
+        const i0 = Math.floor(t * sr), n = Math.floor(sr * (0.006 + Math.random() * 0.035)), a = 0.6 + Math.random() * 0.6;
+        const c = 0.08 + Math.random() * 0.45;             // 大きいほど明るい音
+        let lp = 0, prev = 0;
+        for (let k = 0; k < n; k++) {
+          lp += c * ((Math.random() * 2 - 1) - lp);
+          const bp = lp - prev; prev = lp;
+          s2[(i0 + k) % len] += a * bp * Math.exp(-5 * k / n) * Math.min(1, k / (sr * 0.001));
+        }
+      }
+    }
+    // 3) 泡の「ぽこ」：小さく、たくさん（ひとつひとつは聞き分けられないくらい）
+    const s3 = new Float32Array(len);
+    {
+      let t = 0, surge = 1, surgeT = 0;
+      while (t < sec) {
+        if (t > surgeT) { surge = 0.6 + Math.random() * 0.8; surgeT = t + 0.2 + Math.random() * 0.8; }
+        t += exp(220 * surge);
+        const r = 0.5 + 2.2 * Math.pow(Math.random(), 2.2);
+        addBubble(s3, sr, Math.floor(t * sr) % len, r, Math.pow(r, 1.2) * (0.2 + 0.8 * Math.random()));
+      }
+    }
+    normRms(s1, MIX.surf); normRms(s2, MIX.chap); normRms(s3, MIX.poko);
+    for (let i = 0; i < len; i++) d[i] = s1[i] + s2[i] + s3[i];
   }
   return b;
 }
@@ -1616,16 +1728,19 @@ function sndSplash(big) {
   const ctx = snd.ctx, t = ctx.currentTime + 0.01;
   const n = ctx.createBufferSource(); n.buffer = snd.noise;
   const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800 - big * 700; f.Q.value = 0.6;
-  const g = ctx.createGain(), dur = 0.05 + big * 0.18, amp = 0.05 + big * 0.12;
+  const g = ctx.createGain(), dur = 0.08 + big * 0.18, amp = 0.16 + big * 0.2;   // 泡の音に埋もれないように（前は 0.05 + big * 0.12 で、ほぼ聞こえなかった）
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + 0.003); g.gain.setTargetAtTime(0, t + 0.003, dur / 3);
   n.connect(f).connect(g).connect(snd.bus); n.start(t, Math.random() * 2); n.stop(t + dur * 2);
+  // 物が水に入ったときの「ぽ」：水面にできたくぼみが閉じて、大きめの泡がひとつ鳴る（ぽちゃんの「ぽ」）
+  sndBubble(t + 0.012 + Math.random() * 0.01, 4 + Math.random() * 1.5 + big * 3, 0.07 + big * 0.05);
   // 巻きこまれた空気の泡
   const cnt = 1 + Math.floor(Math.random() * 2 + big * 5);
-  for (let i = 0; i < cnt; i++) sndBubble(t + 0.005 + Math.random() * (0.04 + big * 0.15), 1.2 + Math.random() * (1.5 + big * 3), 0.02 + Math.random() * 0.04);
+  for (let i = 0; i < cnt; i++) sndBubble(t + 0.005 + Math.random() * (0.04 + big * 0.15), 1.2 + Math.random() * (1.5 + big * 3), 0.03 + Math.random() * 0.05);
 }
 function startSound() {
   if (snd.ctx) { snd.ctx.resume().then(updateSound); return; }
-  const ctx = snd.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  // 'playback'：音の処理に余裕を持たせる（描画が重いときに音が途切れて「ザザッ」となるのを防ぐ。遅れは気にならない程度）
+  const ctx = snd.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
   ctx.onstatechange = () => updateSound();
   const master = snd.master = ctx.createGain();
   master.gain.value = 1.1;                     // 全体の音量
@@ -1665,14 +1780,14 @@ function startSound() {
   loop(noiseBuf(ctx, 5)).connect(wlp).connect(water).connect(bus);
   const wl = ctx.createOscillator(); wl.frequency.value = 0.09;
   const wlg = ctx.createGain(); wlg.gain.value = 0.008; wl.connect(wlg).connect(water.gain); wl.start();
-  // 水面の近くの大きめの泡：ときどき、ぽこっ。たまにまとめて
+  // 水面の近くの大きめの泡：ときどき小さく、ぽこっ（多い・大きいと電子音のように聞こえるので控えめに）
   const tick = () => {
     if (snd.on && ctx.state === 'running') {
       const now = ctx.currentTime;
-      const burst = Math.random() < 0.12 ? 3 + Math.floor(Math.random() * 5) : 1;
-      for (let i = 0; i < burst; i++) sndBubble(now + 0.02 + i * (0.02 + Math.random() * 0.06), 1.8 + Math.random() * Math.random() * 3.5, 0.012 + Math.random() * 0.03);
+      const burst = Math.random() < 0.2 ? 2 + Math.floor(Math.random() * 3) : 1;
+      for (let i = 0; i < burst; i++) sndBubble(now + 0.02 + i * (0.02 + Math.random() * 0.06), 2 + Math.random() * Math.random() * 3, 0.004 + Math.random() * 0.01);
     }
-    snd.timer = setTimeout(tick, 120 + Math.random() * 700);
+    snd.timer = setTimeout(tick, 600 + Math.random() * 2500);
   };
   tick();
 }
