@@ -1400,8 +1400,14 @@ fish.object.traverse((o) => {
 scene.add(fish.object);
 fish.setMotion('hover');
 kibi = createFish('kibinago', 8);          // 冷凍のキビナゴ（動かさない）
-kibi.object.visible = false;
 scene.add(kibi.object);
+// えさは、はじめて画面に出たときに描き方の準備（シェーダーの用意）が走って一瞬止まるので、
+// 読み込みのときに台の中（見えない所）へ出して、最初の数フレームで準備を済ませておく
+kibi.object.traverse((o) => { if (o.isLOD) o.levels.forEach((l, i) => { l.distance = i === 0 ? 0 : 1e9; }); });   // いつも同じ模型（見る距離で切り替わると、そのときにまた準備が走る）
+// 影の準備も要るので、影の届く範囲の中＝床のすぐ下（床に隠れて見えない所）に置く
+kibi.object.visible = true; kibi.object.position.set(0, -0.03, 0);
+squid.visible = true; squid.position.set(0.2, -0.03, 0);
+let warmFrames = 3;
 homeChain(0, 0, chain);
 updateButtons();
 msg.textContent = '';
@@ -1647,6 +1653,22 @@ renderer.setAnimationLoop(() => {
   watchPerf(raw);   // 実際にかかった時間で数える
   caustU.uCaustT.value += dt * 0.8;
   waveTick(dt);
+  if (warmFrames > 0 && --warmFrames === 0) {
+    // 隠れている部品（えさの模型の細かさ違い、画質ごとの岩など）も、一度だけ全部見える状態にして描き方を準備しておく
+    const hidden = [];
+    scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    try {
+      renderer.compile(scene, camera);
+      // 水面の映り込み用にも別の描き方が要る（えさが水面近くに出た瞬間に止まっていた原因）
+      const prevRT = renderer.getRenderTarget();
+      renderer.setRenderTarget(surface.getRenderTarget());
+      renderer.compile(scene, camera);
+      renderer.render(scene, camera);      // 用意するだけでなく一度実際に描く（描くまで準備を後回しにする環境がある）。次の映り込みで上書きされる
+      renderer.setRenderTarget(prevRT);
+    } catch (e) { console.warn('準備に失敗', e); }
+    hidden.forEach((o) => { o.visible = false; });
+    if (!food.active) { kibi.object.visible = false; squid.visible = false; }   // えさの準備が済んだら隠す
+  }
   { const g = night.on ? 1 : 0; let k = approach(night.k, g, Math.min(1, dt * 1.5)); if (Math.abs(k - g) < 0.003) k = g; if (k !== night.k) { night.k = k; applyNight(k); } }   // 夜と昼は 2 秒ほどかけて切り替える
   if (!window.__tank || !window.__tank.paused) updateFish(dt);   // paused：確かめるときに外から動かす
   updateBubbles(dt, t);
