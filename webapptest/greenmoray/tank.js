@@ -1043,6 +1043,7 @@ function dropFood() {
   food.t = 0;
   food.obj.position.set(x, H - 0.03, z);
   waveDrop(x, z, 0.04, WV.range * 0.9);   // ぽちゃん
+  sndSplash(0.15);
   food.obj.rotation.set(Math.random() * 0.5, Math.random() * 6, 0.3);
   food.obj.visible = true;
   food.active = true; food.vy = 0; food.spin = (Math.random() - 0.5) * 2;
@@ -1070,7 +1071,7 @@ function eat() {
   food.active = false; food.obj.visible = false; biteT = 0.5;
   // 水面の近くで食いついたら、水面がばしゃっと揺れる
   const h = chain[0], k = sstep(YTOP - 0.25, YTOP, h.y);
-  if (k > 0) waveDrop(h.x, h.z, 0.06, -WV.range * 1.2 * k);
+  if (k > 0) { waveDrop(h.x, h.z, 0.06, -WV.range * 1.2 * k); sndSplash(0.5 + 0.5 * k); }
 }
 
 // ガラスをタップ：その場所を見に来る（定位置では頭を上げてそちらを向く）
@@ -1504,12 +1505,123 @@ updateNightButton();
 
 // ---- 音：ポンプのモーターのうなりと、泡の音（音のファイルは使わず、その場で作る） ----
 // ブラウザは画面に触るまで音を出せないので、ボタンで始める。オンにしたことは覚えておき、次は最初に触ったときに鳴らす
-const snd = { ctx: null, master: null, on: localStorage.getItem('moray.sound') === '1', timer: 0 };
+// 泡の音は「泡の共鳴」（水中の泡は、大きさで決まる高さで一瞬鳴り、浮くにつれて少し高くなりながら消える）で作る。
+// 聞く人は水槽の外にいるので、水とガラスごしの音（高い音が少し弱い）にし、部屋の響きを少し足す
+const snd = { ctx: null, master: null, bus: null, verb: null, on: localStorage.getItem('moray.sound') === '1', timer: 0 };
 const bSound = document.getElementById('bSound');
 function noiseBuf(ctx, sec) {
   const b = ctx.createBuffer(1, ctx.sampleRate * sec, ctx.sampleRate), d = b.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   return b;
+}
+// 泡ひとつの音の性質：半径 r（mm）から、高さ f0（Hz）と消える速さ dmp（1/秒）
+const bubbleF = (r) => 3260 / r;
+const bubbleD = (f) => 0.043 * f + 0.0014 * Math.pow(f, 1.5);
+// 泡ひとつの音を d に足す（i0 から。はみ出した分は先頭へ回すので、くり返し再生してもつなぎ目が出ない）
+function addBubble(d, sr, i0, r, amp) {
+  const f0 = bubbleF(r), dmp = bubbleD(f0), n = Math.min(d.length, Math.ceil(sr * 5 / dmp));
+  const atk = sr * 0.0004;
+  let ph = Math.random() * 0.3;
+  for (let k = 0; k < n; k++) {
+    const t = k / sr;
+    ph += 2 * Math.PI * f0 * (1 + 0.1 * dmp * t) / sr;
+    d[(i0 + k) % d.length] += amp * Math.exp(-dmp * t) * Math.min(1, k / atk) * Math.sin(ph);
+  }
+}
+const normRms = (d, target) => {
+  let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+  const g = target / Math.sqrt(s / d.length || 1); for (let i = 0; i < d.length; i++) d[i] *= g;
+};
+// エアストーンの細かい泡の柱：たくさんの小さな泡の音と、水面ではじけるしゃわしゃわ（左右で別の音にして広がりを出す）
+function fizzBuf(ctx, sec) {
+  const sr = ctx.sampleRate, len = sr * sec, b = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = b.getChannelData(ch);
+    // 泡の出方は一定でなく、ゆっくり多くなったり少なくなったりする
+    let t = 0, surge = 1, surgeT = 0;
+    while (t < sec) {
+      if (t > surgeT) { surge = 0.6 + Math.random() * 0.8; surgeT = t + 0.2 + Math.random() * 0.8; }
+      t += -Math.log(1 - Math.random()) / (260 * surge);
+      const r = 0.45 + 2.0 * Math.pow(Math.random(), 2.2);      // 小さい泡ほど多い
+      addBubble(d, sr, Math.floor(t * sr) % len, r, Math.pow(r, 1.3) * (0.2 + 0.8 * Math.random()));
+    }
+    // 水面ではじける：ごく短い雑音の粒（高い音だけ）
+    t = 0;
+    while (t < sec) {
+      t += -Math.log(1 - Math.random()) / 70;
+      const i0 = Math.floor(t * sr), n = Math.floor(sr * (0.002 + Math.random() * 0.01)), a = 0.4 + Math.random() * 1.2;
+      let prev = 0;
+      for (let k = 0; k < n; k++) {
+        const w = Math.random() * 2 - 1, hp = w - prev; prev = w;              // 低い音を落とす
+        d[(i0 + k) % len] += a * hp * Math.exp(-6 * k / n) * 0.5;
+      }
+    }
+    normRms(d, 1);
+  }
+  return b;
+}
+// ポンプのモーター：振動板が電気の 50Hz で動く。なめらかなうなり＋1 往復ごとの弁のかたかた＋空気の吹き出し
+// 50Hz のちょうど何周期分かで作るので、くり返してもつなぎ目が出ない。弁の音は毎回少しずつ違える
+function pumpBuf(ctx, sec) {
+  const sr = ctx.sampleRate, len = sr * sec, b = ctx.createBuffer(1, len, sr), d = b.getChannelData(0);
+  const F = 50, w = 2 * Math.PI * F / sr;
+  for (let i = 0; i < len; i++) {
+    const th = w * i;
+    d[i] = 0.55 * Math.sin(th) + 0.4 * Math.sin(2 * th + 0.6) + 0.14 * Math.sin(3 * th + 1.1) + 0.1 * Math.sin(4 * th + 2.0) + 0.05 * Math.sin(6 * th + 0.3);
+  }
+  // 弁と筐体のかたかた：半周期ごとに、筐体の響き（いくつかの高さ）が短く鳴る
+  const modes = [[330, 0.007, 1], [760, 0.004, 0.6], [1520, 0.0022, 0.35], [2650, 0.0012, 0.15]];
+  const half = sr / (2 * F);
+  for (let c = 0; c < sec * F * 2; c++) {
+    const i0 = Math.round(c * half + (Math.random() - 0.5) * sr * 0.0006), a = 0.07 * (0.6 + Math.random() * 0.8) * (c % 2 ? 0.7 : 1);
+    for (const [f, tau, g] of modes) {
+      const n = Math.ceil(tau * sr * 5), fj = f * (0.97 + Math.random() * 0.06);
+      for (let k = 0; k < n; k++) d[(i0 + k) % len] += a * g * Math.exp(-k / (tau * sr)) * Math.sin(2 * Math.PI * fj * k / sr);
+    }
+  }
+  // 空気の吹き出し：振動に合わせて強くなる、こもった雑音
+  let lp = 0;
+  for (let i = 0; i < len; i++) {
+    lp += 0.08 * ((Math.random() * 2 - 1) - lp);
+    d[i] += lp * 0.25 * (0.3 + Math.abs(Math.sin(w * i)));
+  }
+  normRms(d, 1);
+  return b;
+}
+// 部屋の響き：短く消える雑音（後ろほど高い音が早く消える）
+function roomIR(ctx, sec) {
+  const sr = ctx.sampleRate, len = Math.floor(sr * sec), b = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = b.getChannelData(ch); let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr, a = 0.6 - 0.55 * Math.min(1, t / sec);
+      lp += a * ((Math.random() * 2 - 1) - lp);
+      d[i] = lp * Math.exp(-t / 0.16);
+    }
+    for (const [ms, g] of [[6, 0.5], [11, 0.35], [17, 0.3], [23, 0.2]]) d[Math.floor(sr * (ms + ch * 1.7) / 1000)] += g * (Math.random() < 0.5 ? -1 : 1);
+  }
+  return b;
+}
+// 大きめの泡ひとつ（水面の近くの、ぽこっという音）。その場で鳴らす
+function sndBubble(t, r, amp, out) {
+  const ctx = snd.ctx, f0 = bubbleF(r), dmp = bubbleD(f0), len = 5 / dmp;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * (1 + 0.1 * dmp * len), t + len);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + 0.0006); g.gain.setTargetAtTime(0, t + 0.0006, 1 / dmp);
+  o.connect(g).connect(out || snd.bus); o.start(t); o.stop(t + len + 0.02);
+}
+// 水面に物が落ちた・水面でばしゃっとした音（big 0〜1）
+function sndSplash(big) {
+  if (!snd.ctx || !snd.on || snd.ctx.state !== 'running') return;
+  const ctx = snd.ctx, t = ctx.currentTime + 0.01;
+  const n = ctx.createBufferSource(); n.buffer = snd.noise;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800 - big * 700; f.Q.value = 0.6;
+  const g = ctx.createGain(), dur = 0.05 + big * 0.18, amp = 0.05 + big * 0.12;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + 0.003); g.gain.setTargetAtTime(0, t + 0.003, dur / 3);
+  n.connect(f).connect(g).connect(snd.bus); n.start(t, Math.random() * 2); n.stop(t + dur * 2);
+  // 巻きこまれた空気の泡
+  const cnt = 1 + Math.floor(Math.random() * 2 + big * 5);
+  for (let i = 0; i < cnt; i++) sndBubble(t + 0.005 + Math.random() * (0.04 + big * 0.15), 1.2 + Math.random() * (1.5 + big * 3), 0.02 + Math.random() * 0.04);
 }
 function startSound() {
   if (snd.ctx) { snd.ctx.resume().then(updateSound); return; }
@@ -1520,40 +1632,47 @@ function startSound() {
   // 大きくしても音が割れないように、最後に軽くおさえる
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -10; comp.ratio.value = 4;
   master.connect(comp).connect(ctx.destination);
-  const loopNoise = (sec) => { const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, sec); n.loop = true; n.start(); return n; };
-  // モーター：東京の電気は 50Hz なので、50Hz とその倍音のうなり（小さなスピーカーでも聞こえるよう 100〜200Hz も）
-  const motor = ctx.createGain(); motor.gain.value = 0.05; motor.connect(master);
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.connect(motor);
-  for (const [f, g, type] of [[50, 0.5, 'sawtooth'], [100, 0.35, 'sine'], [150, 0.12, 'sine'], [200, 0.08, 'sine']]) {
-    const o = ctx.createOscillator(); o.type = type; o.frequency.value = f;
-    const og = ctx.createGain(); og.gain.value = g; o.connect(og).connect(lp); o.start();
-  }
-  const mn = loopNoise(3), mlp = ctx.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 250;
-  const mng = ctx.createGain(); mng.gain.value = 0.25; mn.connect(mlp).connect(mng).connect(lp);
+  snd.noise = noiseBuf(ctx, 3);
+  const loop = (buf) => { const n = ctx.createBufferSource(); n.buffer = buf; n.loop = true; n.start(); return n; };
+  // 部屋の響き
+  const verb = snd.verb = ctx.createConvolver(); verb.buffer = roomIR(ctx, 0.7);
+  const verbG = ctx.createGain(); verbG.gain.value = 0.35; verb.connect(verbG).connect(master);
+  // 水とガラスごし：高い音を少し弱め、ガラスの響き（1〜2kHz あたり）を少し強める
+  const glassLP = ctx.createBiquadFilter(); glassLP.type = 'lowpass'; glassLP.frequency.value = 4200; glassLP.Q.value = 0.5;
+  const glassPk = ctx.createBiquadFilter(); glassPk.type = 'peaking'; glassPk.frequency.value = 1400; glassPk.Q.value = 1.2; glassPk.gain.value = 3;
+  const pan = ctx.createStereoPanner(); pan.pan.value = 0.25;          // 泡の柱のある所（右寄り）
+  const bus = snd.bus = ctx.createGain();
+  bus.connect(glassLP).connect(glassPk).connect(pan);
+  pan.connect(master); pan.connect(verb);
+  // モーター（台の中にあるので、こもった音）
+  const motor = ctx.createGain(); motor.gain.value = 0.022;
+  const mlp = ctx.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 1100; mlp.Q.value = 0.4;
+  const mpk = ctx.createBiquadFilter(); mpk.type = 'peaking'; mpk.frequency.value = 120; mpk.Q.value = 1; mpk.gain.value = 4;   // 台の板の響き
+  loop(pumpBuf(ctx, 6)).connect(mlp).connect(mpk).connect(motor);
+  motor.connect(master); motor.connect(verb);
   const wob = ctx.createOscillator(); wob.frequency.value = 0.23;                    // ゆっくりした回転のむら
-  const wobG = ctx.createGain(); wobG.gain.value = 0.008; wob.connect(wobG).connect(motor.gain); wob.start();
-  // 泡の音の場所：泡の柱のある所（右寄り）
-  const pan = ctx.createStereoPanner(); pan.pan.value = 0.25; pan.connect(master);
-  // 水のさらさら（帯域をしぼった雑音。強さがゆっくり変わる）
-  const wn = loopNoise(4), bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 0.7;
-  const wg = ctx.createGain(); wg.gain.value = 0.012; wn.connect(bp).connect(wg).connect(pan);
-  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.4;
-  const lfoG = ctx.createGain(); lfoG.gain.value = 0.006; lfo.connect(lfoG).connect(wg.gain); lfo.start();
-  // ぽこぽこ：短い音の高さが上がりながら消える（泡がはじける音）
-  const bubble = (t) => {
-    const f0 = 350 + Math.random() * Math.random() * 1300, o = ctx.createOscillator(), g = ctx.createGain();
-    const len = 0.03 + Math.random() * 0.07, peak = 0.015 + Math.random() * 0.05;
-    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * (1.6 + Math.random()), t + len);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0005, t + len + 0.03);
-    o.connect(g).connect(pan); o.start(t); o.stop(t + len + 0.05);
-  };
+  const wobG = ctx.createGain(); wobG.gain.value = 0.003; wob.connect(wobG).connect(motor.gain); wob.start();
+  // エアストーンの泡の柱（しゃわしゃわ）。強さがゆっくり変わる
+  const fizz = ctx.createGain(); fizz.gain.value = 0.03;
+  loop(fizzBuf(ctx, 7)).connect(fizz).connect(bus);
+  for (const [fr, a] of [[0.17, 0.006], [0.41, 0.004]]) {
+    const l = ctx.createOscillator(); l.frequency.value = fr;
+    const lg = ctx.createGain(); lg.gain.value = a; l.connect(lg).connect(fizz.gain); l.start();
+  }
+  // 水の動く低いざわめき
+  const water = ctx.createGain(); water.gain.value = 0.02;
+  const wlp = ctx.createBiquadFilter(); wlp.type = 'lowpass'; wlp.frequency.value = 380; wlp.Q.value = 0.3;
+  loop(noiseBuf(ctx, 5)).connect(wlp).connect(water).connect(bus);
+  const wl = ctx.createOscillator(); wl.frequency.value = 0.09;
+  const wlg = ctx.createGain(); wlg.gain.value = 0.008; wl.connect(wlg).connect(water.gain); wl.start();
+  // 水面の近くの大きめの泡：ときどき、ぽこっ。たまにまとめて
   const tick = () => {
     if (snd.on && ctx.state === 'running') {
       const now = ctx.currentTime;
-      const burst = Math.random() < 0.15 ? 4 + Math.floor(Math.random() * 6) : 1 + Math.floor(Math.random() * 3);   // ときどき、まとめてぽこぽこ
-      for (let i = 0; i < burst; i++) bubble(now + 0.02 + i * (0.03 + Math.random() * 0.05));
+      const burst = Math.random() < 0.12 ? 3 + Math.floor(Math.random() * 5) : 1;
+      for (let i = 0; i < burst; i++) sndBubble(now + 0.02 + i * (0.02 + Math.random() * 0.06), 1.8 + Math.random() * Math.random() * 3.5, 0.012 + Math.random() * 0.03);
     }
-    snd.timer = setTimeout(tick, 60 + Math.random() * 220);
+    snd.timer = setTimeout(tick, 120 + Math.random() * 700);
   };
   tick();
 }
