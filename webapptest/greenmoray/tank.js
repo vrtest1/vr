@@ -362,6 +362,78 @@ function updateBubbles(dt, t) {
   bubGeo.attributes.position.needsUpdate = true;
 }
 
+// ---- 水中にただよう細かい粒：エアレーションが起こす対流に乗る ----
+// 泡の柱で水が持ち上がり → 水面で四方へ広がり → 離れた所でゆっくり沈み → 床の近くを泡の柱へ戻る
+const MOTE = 260;
+const motePos = new Float32Array(MOTE * 3), moteK = new Float32Array(MOTE * 2), moteVel = new Float32Array(MOTE * 3), moteSeed = new Float32Array(MOTE), moteAge = new Float32Array(MOTE);
+const FLOW = 0.0055;                         // 対流の強さ（大きくすると速く流れる）
+const moteGeo = new THREE.BufferGeometry();
+function spawnMote(i) {
+  motePos[i * 3] = X0 + 0.02 + Math.random() * (W - 0.04);
+  motePos[i * 3 + 1] = 0.02 + Math.random() * (H - 0.05);
+  motePos[i * 3 + 2] = Z0 + 0.02 + Math.random() * (D - 0.04);
+  moteAge[i] = 0;
+}
+for (let i = 0; i < MOTE; i++) { spawnMote(i); moteAge[i] = 3; moteSeed[i] = Math.random() * 100; moteK[i * 2] = 0.5 + 1.3 * Math.random() ** 3; }   // 小さい粒が多く、大きい粒は少し
+moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+moteGeo.setAttribute('aMote', new THREE.BufferAttribute(moteK, 2));   // x：大きさ、y：濃さ
+const moteMat = new THREE.PointsMaterial({ size: 0.0095, fog: false, transparent: true, opacity: 0.5, depthWrite: false, color: 0xe6f0ff, map: canvasTex(32, 32, (c, w) => {
+  const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,0.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, w, w);
+}) });
+moteMat.onBeforeCompile = (sh) => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aMote;\nvarying float vMote;')
+    .replace('gl_PointSize = size;', 'gl_PointSize = size * aMote.x;\nvMote = aMote.y;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMote;')
+    .replace('#include <opaque_fragment>', 'diffuseColor.a *= vMote;\n#include <opaque_fragment>');
+};
+const motes = new THREE.Points(moteGeo, moteMat);
+motes.frustumCulled = false;
+motes.layers.set(1);                         // 岩と同じく、水面の映り込みには描かない
+tank.add(motes);
+const MOTE_DAY = new THREE.Color(0xf2f7ff).multiplyScalar(1.5), MOTE_NIGHT = new THREE.Color(0xa8d4ff).multiplyScalar(1.4);
+function updateMotes(dt, t) {
+  const nk = night.k;
+  const n = Math.min(MOTE, moteGeo.drawRange.count), k = Math.min(1, dt * 1.5), PI_H = Math.PI / H;
+  for (let i = 0; i < n; i++) {
+    const a = i * 3, x = motePos[a], y = motePos[a + 1], z = motePos[a + 2], s = moteSeed[i];
+    // 横と縦の流れ（泡の柱の左右に 1 つずつの渦）
+    const dx = x - BUB_X, th = Math.tanh(dx / 0.06), len = dx < 0 ? BUB_X - X0 : X1 - BUB_X, edge = Math.max(0, 1 - Math.abs(dx) / len);
+    const g = -th * edge, gx = -(1 - th * th) / 0.06 * edge + Math.abs(th) / len;
+    // 奥と手前の流れ（泡は奥の壁ぎわなので、奥で上がって手前で沈む）。泡の柱に近いほど強い
+    const near = 0.15 + Math.exp(-dx * dx / 0.12), dz = z - Z0, ex = Math.exp(-dz / 0.05), q = -(1 - ex) * (1 - dz / D), qz = -ex / 0.05 * (1 - dz / D) + (1 - ex) / D;
+    const sy = Math.sin(PI_H * y), cy = Math.cos(PI_H * y) * PI_H, col = Math.exp(-(dz * dz) / 0.06) + 0.35;
+    let vx = FLOW * cy * g, vz = FLOW * 0.6 * cy * q * near;
+    let vy = -FLOW * sy * (gx * col + 0.6 * qz * near);
+    // 小さな乱れ（粒ごとに少し違うゆらぎ）と、ごくゆっくりの沈み
+    vx += 0.004 * Math.sin(t * 0.31 + y * 9 + s) + 0.003 * Math.sin(z * 14 - t * 0.23);
+    vy += 0.003 * Math.sin(t * 0.27 + x * 7 + s * 1.7) - 0.0008 * moteK[i * 2];
+    vz += 0.003 * Math.sin(t * 0.35 + x * 8 + s * 0.6);
+    // うつぼが通ると、いっしょに引きずられてふわっと舞う
+    for (let j = 0; j < 32; j += 2) {
+      const p = P[j], ex2 = x - p.x, ey = y - p.y, ez = z - p.z, d2 = ex2 * ex2 + ey * ey + ez * ez;
+      if (d2 < 0.0196) { const w = 0.6 * (1 - d2 / 0.0196), v = bodyVel[j]; vx += v.x * w; vy += v.y * w; vz += v.z * w; break; }
+    }
+    moteVel[a] += (vx - moteVel[a]) * k; moteVel[a + 1] += (vy - moteVel[a + 1]) * k; moteVel[a + 2] += (vz - moteVel[a + 2]) * k;
+    motePos[a] = clamp(x + moteVel[a] * dt, X0 + 0.01, X1 - 0.01);
+    motePos[a + 1] = clamp(y + moteVel[a + 1] * dt, 0.006, H - 0.012);
+    motePos[a + 2] = clamp(z + moteVel[a + 2] * dt, Z0 + 0.01, Z1 - 0.01);
+    // ときどき、すっと消えて別の所に現れる（同じ所に集まってしまわないように）
+    moteAge[i] += dt;
+    const life = 40 + (s % 10) * 5;
+    moteK[i * 2 + 1] = Math.min(1, moteAge[i] / 3, Math.max(0, (life - moteAge[i]) / 3)) 
+      * (0.7 + 0.3 * Math.sin(t * 0.9 + s)                                                 // 光を受けてちらちら
+        + nk * (0.35 * y / H + 1.2 * Math.max(0, Math.sin(t * (0.5 + (s % 1) * 0.5) + s * 3)) ** 12));   // 夜：上の青い LED に近いほど明るく、向きが合うときらっと反射する
+    if (moteAge[i] > life) spawnMote(i);
+  }
+  moteGeo.attributes.position.needsUpdate = moteGeo.attributes.aMote.needsUpdate = true;
+  // 夜は青白く、少し大きく（まわりが暗いので、光を返す粒が浮かんで見える）
+  moteMat.color.copy(MOTE_DAY).lerp(MOTE_NIGHT, nk);
+  moteMat.size = 0.0095 * (1 + 0.1 * nk);
+}
+const bodyVel = Array.from({ length: 32 }, () => new THREE.Vector3());   // うつぼの体の各点の速さ（waveTick で入れる）
+
 // ---- 水槽のまわり（水の色の霧をかけない） ----
 const room = new THREE.Group();
 scene.add(room);
@@ -581,7 +653,7 @@ dirt.position.set(0, (H + 0.06) / 2, Z1 - 0.002);   // ガラスの内側（シ�
 room.add(dirt);
 let clean = localStorage.getItem('moray.clean') === '1';
 const bClean = document.getElementById('bClean');
-function updateClean() { dirt.visible = !clean; for (const m of panelDirt) m.visible = !clean; bClean.classList.toggle('on', clean); }
+function updateClean() { dirt.visible = motes.visible = !clean; for (const m of panelDirt) m.visible = !clean; bClean.classList.toggle('on', clean); }
 bClean.onclick = () => { clean = !clean; localStorage.setItem('moray.clean', clean ? '1' : '0'); updateClean(); };
 updateClean();
 // 部屋の床（青い粒の床）と壁
@@ -611,7 +683,9 @@ room.add(led);
 // 床の上の S 字も、縦に大きく曲げて頭を上げる形も、泳いで向きを変える形も作れる。
 // 泳ぐときは頭が通った所を体がたどる。くさりの点はガラス・底・水面・岩の上に押し戻すので、体が物にめり込まない。
 const LEN = 1.3, NSEG = 64, SEG = LEN / NSEG;
-const BX = W / 2 - 0.06, BZ = D / 2 - 0.06, YTOP = H - 0.075, YLOW = 0.085;
+// 泳げる右の端は、穴あきのしきり板の手前（板は通りぬけられない壁として扱う）。左の端はガラスの手前
+const BX0 = X0 + 0.06, BX1 = PEG_X - 0.07;
+const BZ = D / 2 - 0.06, YTOP = H - 0.075, YLOW = 0.085;
 const fwd = (yaw, pitch) => new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -691,7 +765,7 @@ function buildHomeBase() {
   homeBase[0].copy(HOME_SNOUT);
   for (let i = 1; i <= NSEG + EXT; i++) homeBase[i].copy(homeBase[i - 1]).addScaledVector(fwd(homeYaw((Math.max(i, HEAD_N) - 0.5) * SEG), 0), -SEG);
 }
-const archPitch = (s) => { const u = clamp((ARCH - s) / (ARCH - 0.17), 0, 1);   // 頭（まっすぐな所）は水平に
+const archPitch = (s, A = ARCH) => { const u = clamp((A - s) / (A - 0.17), 0, 1);   // 頭（まっすぐな所）は水平に
   return 1.45 * Math.pow(Math.sin(Math.PI * u), 0.8) * (u < 0.5 ? 1 : 1) - 0.12 * sstep(0.8, 1, u); };
 function homeChain(rise, look, dst, out = rise > 0 ? OUT : 0) {
   // out：体の線に沿って後ろへ下がる（穴から頭を出す）
@@ -722,6 +796,19 @@ function hideChain(y, dst) {
   }
   return dst;
 }
+// 岩の後ろから体の前のほうを縦に立ち上げ、水面の下で首を曲げて、頭を水平にして休む形（rise 0：隠れたまま〜1：伸び上がった形）
+function hideRiseChain(rise, look, dst) {
+  const A = 0.95, iA = Math.round(A / SEG);   // 立ち上げる長さ（長いほど水面の近くまで上がる）
+  for (let i = iA; i <= NSEG; i++) dst[i].copy(hidePath[i]);
+  for (let i = iA - 1; i >= 0; i--) {
+    const sh = i < HEAD_N ? (HEAD_N - 0.5) * SEG : (i + 0.5) * SEG;
+    tmpV.copy(hidePath[i]).sub(hidePath[i + 1]);
+    const yaw = Math.atan2(tmpV.x, tmpV.z) + look * rise * sstep(A * 0.7, 0.1, sh);
+    dst[i].copy(dst[i + 1]).addScaledVector(fwd(yaw, archPitch(sh, A) * rise), SEG);
+    dst[i].y = Math.min(dst[i].y, YTOP);
+  }
+  return dst;
+}
 // 折れ線を SEG ごとの点に並べ直す
 function resample(pts) {
   const out = [pts[0].clone()];
@@ -745,6 +832,18 @@ function buildHidePath() {
   for (let x = xL; x <= xL + 0.5; x += 0.01) pts.push(new THREE.Vector3(x, yTop, HIDE_Z));
   hidePath = resample(pts);
 }
+// 手前の床に寝そべる道すじ（0 が寝そべったときの鼻先）：上から端へ行き → 下へ回り → 岩とガラスの間の床を反対の端へ
+const loungePaths = {};
+for (const d of [1, -1]) {                   // 1：右向きに寝る / -1：左向きに寝る
+  const pts = [], R = 0.15, x0 = d > 0 ? 0.5 : -0.84, top = 0.46, zz = (s) => 0.222 + 0.014 * Math.sin(s * 6);
+  const xe = x0 - d * LEN, ze = zz(LEN), n = (x, y) => pts.push(new THREE.Vector3(x, y, ze));
+  for (let s = 0; s <= LEN; s += 0.01) pts.push(new THREE.Vector3(x0 - d * s, YLOW, zz(s)));
+  for (let a = 0.05; a <= Math.PI / 2; a += 0.05) n(xe - d * R * Math.sin(a), YLOW + R - R * Math.cos(a));
+  for (let y = YLOW + R; y <= top - R; y += 0.01) n(xe - d * R, y);
+  for (let a = 0.05; a <= Math.PI / 2; a += 0.05) n(xe - d * R * Math.cos(a), top - R + R * Math.sin(a));
+  for (let s = 0.01; s <= 0.45; s += 0.01) pts.push(new THREE.Vector3(xe + d * s, top, ze - 0.2 * sstep(0.05, 0.45, s)));   // 入り口は水槽の真ん中寄り
+  loungePaths[d] = resample(pts);
+}
 const pathAt = (path, f, out) => { const i = clamp(Math.floor(f), 0, path.length - 2); return out.lerpVectors(path[i], path[i + 1], clamp(f - i, 0, 1)); };
 // 道すじの上を頭が進み、体はそのあとを通る（形と形を補間しないので、体が折りたたまれない）
 let crawl = null;
@@ -757,11 +856,13 @@ function startCrawl(path, u0, next) {
 // 隠れに行くとき・出るときは、すき間の上から真下へ下りる（岩の高さで押し上げない）
 // 岩の後ろのすき間（岩はここまで来ていない）は、岩の高さで押し上げない
 const inHideGap = (pt) => pt.z < HIDE_Z + 0.045;
-const keepIn = (pt, rocks = true) => {
-  pt.x = clamp(pt.x, -BX, BX);
+let yTop = YTOP;                            // いまの高さの上限（ふだんは水面の下。泡の所で顔を出すときだけ水面の上まで上げる）
+const topAt = (i) => YTOP + (yTop - YTOP) * (1 - sstep(HEAD_N, HEAD_N + 10, i));   // 水面の上へ出てよいのは頭と首だけ
+const keepIn = (pt, rocks = true, top = YTOP) => {
+  pt.x = clamp(pt.x, BX0, BX1);
   pt.z = clamp(pt.z, -BZ, BZ);
   const lo = rocks && !onHomeLine(pt) && !inHideGap(pt) ? Math.max(YLOW, rockH(pt.x, pt.z) + 0.07) : YLOW;
-  pt.y = clamp(pt.y, lo, YTOP);
+  pt.y = clamp(pt.y, lo, top);
 };
 
 // くさり（0 が鼻先、NSEG が尾の先）
@@ -786,7 +887,7 @@ function followChain(start = HEAD_N + 1) {
     // 先にガラス・水面に沿う向きへ（あとで押し戻すと、そこで折れる）
     {
       const c = chain[i - 1].clone().addScaledVector(d, SEG);
-      c.x = clamp(c.x, -BX, BX); c.z = clamp(c.z, -BZ, BZ); c.y = Math.min(c.y, YTOP);
+      c.x = clamp(c.x, BX0, BX1); c.z = clamp(c.z, -BZ, BZ); c.y = Math.min(c.y, topAt(i));
       d.copy(c).sub(chain[i - 1]);
       if (d.lengthSq() < 1e-10) d.copy(chain[i - 1]).sub(chain[i - 2] || chain[i - 1]);
       d.normalize();
@@ -800,7 +901,7 @@ function followChain(start = HEAD_N + 1) {
     }
     chain[i].copy(chain[i - 1]).addScaledVector(d, SEG);
     // 押し戻したあとも、前の点からの長さは変えない（伸び縮みすると体や顔がゆがむ）
-    keepIn(chain[i], false);                 // ガラス・底・水面（岩はあとで、なだらかに）
+    keepIn(chain[i], false, topAt(i));       // ガラス・底・水面（岩はあとで、なだらかに）
   }
   // 岩の上へは、まわりの点もいっしょになだらかに押し上げる（一点だけ上げると段ができて折れる）
   const n0 = Math.max(1, start), L = liftBuf;
@@ -810,13 +911,13 @@ function followChain(start = HEAD_N + 1) {
   }
   for (let i = 0; i <= NSEG; i++) { let m = 0; for (let k = -3; k <= 3; k++) m = Math.max(m, L[clamp(i + k, 0, NSEG)]); liftTmp[i] = m; }
   for (let pass = 0; pass < 2; pass++) for (let i = 0; i <= NSEG; i++) L[i] = Math.max(L[i], 0.25 * liftTmp[clamp(i - 1, 0, NSEG)] + 0.5 * liftTmp[i] + 0.25 * liftTmp[clamp(i + 1, 0, NSEG)]), liftTmp[i] = L[i];
-  for (let i = n0; i <= NSEG; i++) chain[i].y = Math.min(YTOP, chain[i].y + L[i] * 0.3);
+  for (let i = n0; i <= NSEG; i++) chain[i].y = Math.min(topAt(i), chain[i].y + L[i] * 0.3);
   // それでも急に折れている所は、となりの点の真ん中へ寄せてならす（岩の角を越えるときなど）
   const a = new THREE.Vector3(), b = new THREE.Vector3(), mid = new THREE.Vector3();
   for (let it = 0; it < 6; it++) {
     for (let i = Math.max(n0, 2); i < NSEG; i++) {
       a.copy(chain[i]).sub(chain[i - 1]).normalize(); b.copy(chain[i + 1]).sub(chain[i]).normalize();
-      if (a.dot(b) < 0.93) { mid.addVectors(chain[i - 1], chain[i + 1]).multiplyScalar(0.5); chain[i].lerp(mid, 0.7); keepIn(chain[i], false); }
+      if (a.dot(b) < 0.93) { mid.addVectors(chain[i - 1], chain[i + 1]).multiplyScalar(0.5); chain[i].lerp(mid, 0.7); keepIn(chain[i], false, topAt(i)); }
     }
     for (let i = n0; i <= NSEG; i++) {
       d.copy(chain[i]).sub(chain[i - 1]);
@@ -836,6 +937,27 @@ function capMotion(n0, CAP = 0.012) {
     d.copy(chain[i]).sub(chain[i - 1]);
     chain[i].copy(chain[i - 1]).addScaledVector(d, SEG / (d.length() || 1e-6));
   }
+}
+// くつろぐとき：頭を追うのをやめ、体の重みでゆっくり沈んで、床や岩に寄りかかる（とてもゆっくりなので、形が急に変わらない）
+const rlLo = new Float32Array(NSEG + 1), rlTmp = new Float32Array(NSEG + 1);
+function relaxChain(dt) {
+  for (let i = 0; i <= NSEG; i++) {
+    const p = chain[i]; fcPrev[i].copy(p);
+    rlLo[i] = inHideGap(p) ? YLOW : Math.max(YLOW, rockH(p.x, p.z) + 0.07);
+  }
+  for (let i = 0; i <= NSEG; i++) { let m = 0; for (let k = -2; k <= 2; k++) m = Math.max(m, rlLo[clamp(i + k, 0, NSEG)]); rlTmp[i] = m; }
+  for (let n = 0; n < 4; n++) for (let i = 0; i <= NSEG; i++) rlLo[i] = rlTmp[i], rlTmp[i] = (rlTmp[Math.max(0, i - 1)] + 2 * rlTmp[i] + rlTmp[Math.min(NSEG, i + 1)]) / 4;
+  const k = mood.rest;
+  // 頭も体といっしょに沈む（首の所から前はひとかたまり）
+  const fall = (i) => clamp((rlTmp[i] - chain[i].y) * 0.8, -0.035 * k, 0.05) * dt;
+  const h = fall(HEAD_N);
+  for (let i = 0; i <= HEAD_N; i++) chain[i].y += h;
+  for (let i = HEAD_N + 1; i <= NSEG; i++) chain[i].y += fall(i);
+  // 急な曲がりを、少しずつほどく
+  for (let i = HEAD_N + 1; i < NSEG; i++) { tmpCap.addVectors(chain[i - 1], chain[i + 1]).multiplyScalar(0.5); chain[i].lerp(tmpCap, Math.min(0.3, dt * 2 * k)); }
+  for (let i = HEAD_N + 1; i <= NSEG; i++) keepIn(chain[i], false);
+  renormChain();
+  capMotion(HEAD_N + 1, 0.06 * dt);
 }
 const tmpCap = new THREE.Vector3();
 const liftBuf = new Float32Array(NSEG + 1), liftTmp = new Float32Array(NSEG + 1);
@@ -861,7 +983,7 @@ function samplePath() {
     const dir = chain[0].clone().sub(q).normalize();   // えらの所から鼻先への向き
     for (let i = 0; i < NP; i++) {
       const sl = i / (NP - 1);
-      if (sl < HEAD_RIGID) { P[i].copy(q).addScaledVector(dir, (HEAD_RIGID - sl) * LEN); P[i].y = Math.min(P[i].y, YTOP + 0.02); }
+      if (sl < HEAD_RIGID) { P[i].copy(q).addScaledVector(dir, (HEAD_RIGID - sl) * LEN); P[i].y = Math.min(P[i].y, yTop + 0.02); }
     }
   }
   const tang = () => { for (let i = 0; i < NP; i++) T[i].subVectors(P[Math.max(0, i - 1)], P[Math.min(NP - 1, i + 1)]).normalize(); };
@@ -874,7 +996,7 @@ function samplePath() {
       const s = i / (NP - 1);
       tv.crossVectors(T[i], UP); if (tv.lengthSq() < 1e-6) continue; tv.normalize();
       const off = Math.abs(wiggle.amp * sstep(0.15, 0.6, s) * (0.6 + 0.4 * s));
-      const room = Math.min(BX + 0.01 - Math.abs(P[i].x), BZ + 0.01 - Math.abs(P[i].z));
+      const room = Math.min(P[i].x - BX0 + 0.01, BX1 + 0.01 - P[i].x, BZ + 0.01 - Math.abs(P[i].z));
       if (off > 1e-6) g = Math.min(g, Math.max(0, room / off));
     }
     for (let i = 1; i < NP; i++) {
@@ -917,10 +1039,11 @@ function applyPath() {
 let mode = 'free', act = 'rest', actT = 0, freeLeft = 50, restLeft = 4;   // はじめは自由（定位置で少し休んでから泳ぎ出す）
 const pose = { rise: 0, look: 0, out: 0 }, poseT = { rise: 0, look: 0 };
 let raiseLook = 0, raiseHold = 6;
-const head = { yaw: 0, pitch: 0, v: 0 };
+const head = { yaw: 0, pitch: 0, v: 0, side: 0 };   // side：大きく向き直るときの回る向き（0 は決めていない）
 let exitT = 0;
 let swimTarget = new THREE.Vector3(), targetT = 0, homeStep = 0;
-let lookAt = null;
+const hideRise = { on: false, k: 0, look: 0 };   // 岩の陰からの伸び上がり（look：手前へ顔を向ける角度）
+let lookAt = null, hideTime = 15;            // hideTime：自由のとき、岩の奥に隠れている秒数
 const settleFrom = Array.from({ length: NSEG + 1 }, () => new THREE.Vector3());
 const tmpChain = Array.from({ length: NSEG + 1 }, () => new THREE.Vector3());
 const tmpV = new THREE.Vector3();
@@ -934,7 +1057,7 @@ function startSwim(fromHome = true) {
   pickTarget();
   swimTarget.set(chain[0].x + 0.08, 0.14, 0.2);   // まず手前の低い所へ（ガラスより少し奥）
   exitT = 4;                               // 出てすぐは、ほとんど進まずに頭を手前へ向ける
-  mood.kind = 'normal'; mood.t = 10 + Math.random() * 8;   // 泳ぎ出しはふつうの気分から
+  mood.kind = 'normal'; mood.t = rnd(5, 14); mood.v = 1; mood.settled = mood.out = false;   // 泳ぎ出しはふつうの気分から
   if (!fromHome) { exitT = -2; pickTarget(); }
 }
 // 最後に押したボタンだけが効く：いまの動き（えさを追う・ガラスを見に来る・泳ぎ出す途中など）を取りやめて、すぐ新しい動きへ
@@ -956,8 +1079,10 @@ function setMode(m) {
 function unhide() {
   // すき間に沿って前（右）へ進みながら、ゆっくり上がって出てくる
   startSwim(false);
+  if (hideRise.k > 0.15) { hideRise.k = 0; return; }   // 伸び上がっているときは、そのまま泳ぎ出す
+  hideRise.k = 0;
   exitT = 3.5;
-  swimTarget.set(0.95, 0.2, HIDE_Z + 0.04);   // 目標を低めに置き、前へ進むのが主で、上がるのは少しずつ
+  swimTarget.set(0.62, 0.2, HIDE_Z + 0.04);   // 目標を低めに置き、前へ進むのが主で、上がるのは少しずつ
 }
 function startRaise(look = 0, hold = 6) {
   if (act !== 'rest' && act !== 'raise') return;
@@ -966,51 +1091,101 @@ function startRaise(look = 0, hold = 6) {
 }
 
 // 回遊の道：岩の上の高さを回る長円
-const LOOP = { a: 0.6, r: 0.21, y: 0.57, yf: 0.3 };
+const LOOP = { x: -0.1, a: 0.5, r: 0.21, y: 0.57, yf: 0.3 };
 const loopLen = 4 * LOOP.a + 2 * Math.PI * LOOP.r;
 function loopPoint(u, out) {
   u = ((u % loopLen) + loopLen) % loopLen;
-  const { a, r, y } = LOOP;
-  if (u < 2 * a) return out.set(-a + u, LOOP.yf, r);                  // 手前は岩の前を低く
+  const { x, a, r, y } = LOOP;
+  if (u < 2 * a) return out.set(x - a + u, LOOP.yf, r);                  // 手前は岩の前を低く
   u -= 2 * a;
-  if (u < Math.PI * r) { const t = u / r; return out.set(a + r * Math.sin(t), approach(LOOP.yf, y, sstep(0, Math.PI, t)), r * Math.cos(t)); }
+  if (u < Math.PI * r) { const t = u / r; return out.set(x + a + r * Math.sin(t), approach(LOOP.yf, y, sstep(0, Math.PI, t)), r * Math.cos(t)); }
   u -= Math.PI * r;
-  if (u < 2 * a) return out.set(a - u, y + 0.02, -r);
+  if (u < 2 * a) return out.set(x + a - u, y + 0.02, -r);
   u -= 2 * a;
-  const t = u / r; return out.set(-a - r * Math.sin(t), approach(y, LOOP.yf, sstep(0, Math.PI, t)), -r * Math.cos(t));
+  const t = u / r; return out.set(x - a - r * Math.sin(t), approach(y, LOOP.yf, sstep(0, Math.PI, t)), -r * Math.cos(t));
 }
 function nearestLoopU(p) {
   let best = 0, bd = 9;
   for (let i = 0; i < 160; i++) { const u = i / 160 * loopLen; const d = loopPoint(u, tmpV).distanceToSquared(p); if (d < bd) { bd = d; best = u; } }
   return best;
 }
-// 自由のときの気分：'normal' ふつうに泳ぐ / 'slow' ゆっくり泳ぐ / 'floor' 床の近くをゆっくり這う / 'pause' 止まって見回す
-const mood = { kind: 'normal', t: 12, yaw0: 0 };
-function nextMood() {
-  const was = mood.kind;
-  do {
-    const r = Math.random();
-    mood.kind = night.on   // 夜は活発：ふつうと床を這うのが多く、止まるのは少ない
-      ? (r < 0.5 ? 'normal' : r < 0.7 ? 'slow' : r < 0.93 ? 'floor' : 'pause')
-      : (r < 0.35 ? 'normal' : r < 0.65 ? 'slow' : r < 0.82 ? 'floor' : 'pause');
-  } while (was === 'floor' && mood.kind === 'floor');   // 床を這ったあとは、続けて床にしない
-  mood.t = { normal: 10 + Math.random() * 8, slow: 12 + Math.random() * 10, floor: 12 + Math.random() * 8, pause: 4 + Math.random() * 3 }[mood.kind];
+// 自由のときの気分（w：昼・夜の出やすさ、t：続く秒数の幅、v：泳ぐ速さ）
+//   normal ふつうに泳ぐ / slow ゆっくり泳ぐ / floor 床の近くを這う / pause 止まって見回す
+//   dash 急に速く泳ぐ / wave 上下にうねりながら横切る / glass ガラスぎわを行き来する / peek ガラスごしにこちらを見に来る
+//   lounge 床に体をあずけてくつろぐ / drape 岩の上にあごと体をのせて休む
+//   bubble 泡の柱をくぐってたわむれる / spout 泡の出る所の水面から顔を出す
+//   surface 水面近くへ上がって息つぎのように止まる / sniff 岩の上をかぎまわる / round 岩のまわりを大きく回る
+const MOODS = {
+  normal:  { w: [16, 18], t: [8, 18],  v: 0.13 },
+  slow:    { w: [13, 8],  t: [10, 22], v: 0.06 },
+  floor:   { w: [9, 14],  t: [12, 20], v: 0.06 },
+  pause:   { w: [9, 4],   t: [3, 7],   v: 0.012 },
+  dash:    { w: [6, 12],  t: [3, 6],   v: 0.27 },
+  wave:    { w: [11, 11], t: [12, 22], v: 0.13 },
+  glass:   { w: [10, 9],  t: [14, 24], v: 0.1 },
+  peek:    { w: [8, 6],   t: [14, 18], v: 0.14 },
+  surface: { w: [7, 7],   t: [10, 16], v: 0.1 },
+  sniff:   { w: [11, 14], t: [12, 22], v: 0.05 },
+  lounge:  { w: [14, 5],  t: [45, 55], v: 0.09 },
+  drape:   { w: [14, 6],  t: [28, 45], v: 0.09 },
+  bubble:  { w: [12, 12], t: [16, 26], v: 0.1 },
+  spout:   { w: [10, 10], t: [26, 32], v: 0.11 },
+  round:   { w: [9, 10],  t: [16, 30], v: 0.14 },
+};
+const rnd = (a, b) => a + Math.random() * (b - a);
+const mood = { kind: 'normal', t: 12, yaw0: 0, v: 1, dir: 1, u: 0, ph: 0, recent: [], rest: 0, step: 0, settled: false, out: false };   // rest：くつろぎの深さ（0 泳いでいる〜1 体をすっかりあずけている）
+const nearBub = (p) => Math.hypot(p.x - BUB_X, p.z - BUB_Z);   // 泡の柱からの水平の距離
+function nextMood(force) {
+  // 最近した動き 3 つは選ばない（同じ動きがくり返して見えないように）
+  mood.recent.push(mood.kind); if (mood.recent.length > 3) mood.recent.shift();
+  const c = Object.keys(MOODS).filter((k) => !mood.recent.includes(k)), wi = night.on ? 1 : 0;
+  let r = Math.random() * c.reduce((a, k) => a + MOODS[k].w[wi], 0), kind = c[c.length - 1];
+  for (const k of c) { r -= MOODS[k].w[wi]; if (r < 0) { kind = k; break; } }
+  mood.kind = force || kind; mood.settled = mood.out = false;
+  mood.t = rnd(...MOODS[mood.kind].t);
+  mood.v = rnd(0.8, 1.25);                 // 速さは毎回少し違う
+  mood.dir = Math.random() < 0.5 ? -1 : 1;
+  mood.ph = Math.random() * 6.28;
+  mood.u = nearestLoopU(chain[0]);
   mood.yaw0 = head.yaw;
   pickTarget();
+  if (mood.kind === 'peek') {
+    const x = rnd(-0.7, 0.5);
+    lookAt = { p: new THREE.Vector3(x, clamp(Math.max(rnd(0.2, 0.55), rockH(x, BZ - 0.1) + 0.12), YLOW + 0.03, YTOP - 0.02), BZ - 0.1), t: 0, hold: rnd(2, 5) };
+  }
 }
 function pickTarget() {
   targetT = 0;
   const k = mode === 'free' ? mood.kind : 'normal';
-  if (k === 'floor') {
-    // 岩のない手前の床の近く
+  const over = (x, z, y) => swimTarget.set(x, clamp(Math.max(rockH(x, z) + 0.12, y), YLOW + 0.02, YTOP - 0.02), z);   // 岩の上は岩の高さより上
+  if (k === 'lounge') {
+    // 手前の床の端へ行ってから、反対の端へ這っていって、体をのばして寝そべる
+    mood.dir = chain[0].x > -0.12 ? 1 : -1; mood.step = 0;
+    const e = loungePaths[mood.dir]; swimTarget.copy(e[e.length - 1]); swimTarget.x += mood.dir * 0.3;
+  }
+  else if (k === 'drape') { const x = chain[0].x > -0.12 ? rnd(-0.6, -0.4) : rnd(0.3, 0.5); swimTarget.set(x, rockH(x, 0) + 0.1, 0); }   // 反対側の岩の上
+  else if (k === 'floor') {
     // 岩の手前の床（岩とガラスの間の帯）を、いま向いている側の端まで這っていく（せまいので折り返さない）
-    const side = Math.sin(head.yaw) >= 0 ? 1 : -1;
-    swimTarget.set(side * 0.8, 0.1, 0.205);
-  } else if (k === 'slow') {
-    // 高さもいろいろに（岩の上は岩の高さより上）
-    const x = (Math.random() * 2 - 1) * 0.7, z = -0.15 + Math.random() * 0.35;
-    swimTarget.set(x, Math.max(rockH(x, z) + 0.12, 0.2 + Math.random() * 0.42), z);
-  } else swimTarget.set((Math.random() * 2 - 1) * 0.7, 0.52 + Math.random() * 0.12, -0.18 + Math.random() * 0.38);
+    swimTarget.set(Math.sin(head.yaw) >= 0 ? 0.6 : -0.8, 0.1, 0.205);
+  } else if (k === 'slow') over(rnd(-0.7, 0.5), rnd(-0.15, 0.2), rnd(0.2, 0.62));   // 高さもいろいろに
+  else if (k === 'bubble') {
+    // 泡の柱の左右へ交互に（柱を横切る）。高さは毎回変える
+    mood.dir = chain[0].x > BUB_X ? -1 : 1;
+    over(BUB_X + mood.dir * rnd(0.12, 0.2), rnd(-0.27, -0.22), rnd(0.35, 0.62));
+  } else if (k === 'spout') swimTarget.set(BUB_X, YTOP - 0.04, -0.24);
+  else if (k === 'wave' || k === 'glass') {
+    // いまいる側と反対の端へ。glass は手前のガラスぎわ
+    const x = chain[0].x > -0.12 ? rnd(-0.75, -0.5) : rnd(0.35, 0.55);
+    over(x, k === 'glass' ? rnd(0.17, 0.22) : rnd(-0.12, 0.18), k === 'glass' ? rnd(0.15, 0.5) : rnd(0.3, 0.5));
+  } else if (k === 'surface') over(rnd(-0.6, 0.4), rnd(-0.12, 0.15), YTOP);
+  else if (k === 'sniff') {
+    // 近くの岩の上の、すこし離れた所
+    const c = chain[0].x < 0 ? -0.5 : 0.35;
+    over(c + rnd(-0.25, 0.2), rnd(-0.12, 0.12), 0);
+  } else if (k === 'dash') {
+    const x = chain[0].x > -0.12 ? rnd(-0.75, -0.4) : rnd(0.25, 0.55);
+    over(x, rnd(-0.12, 0.18), rnd(0.3, 0.62));
+  } else over(rnd(-0.7, 0.5), rnd(-0.18, 0.2), rnd(0.35, 0.64));
 }
 
 // えさ：冷凍のキビナゴ（キットの魚を動かさずに使う）と、イカの切り身を交互に
@@ -1036,7 +1211,7 @@ function dropFood() {
   } else {
     // 岩のない手前の床（頭が届く所）を選んで落とす
     for (let k = 0; k < 40; k++) {
-      x = (Math.random() * 2 - 1) * 0.75; z = 0.12 + Math.random() * 0.14;
+      x = -0.75 + Math.random() * 1.33; z = 0.12 + Math.random() * 0.14;
       if (rockH(x, z) < 0.01 && rockH(x, z - 0.06) < 0.03) break;
     }
   }
@@ -1064,6 +1239,7 @@ function updateFood(dt, now) {
   } else o.rotation.z = approach(o.rotation.z, 0, Math.min(1, dt * 3));
 }
 let biteT = 0;
+const breath = { yawn: 0, next: 30 };   // あくびの残り秒数・次のあくびまで
 const lungeDir = new THREE.Vector3();
 // えさを取りに行くか（ボタンでほかの動きを選んだら、いまのえさは追わない）
 const wantFood = () => food.active && !food.ignored;
@@ -1082,13 +1258,13 @@ let rippleT = 9;
 function tapGlass(p) {
   ripple.position.set(p.x, p.y, Z1 + 0.006); rippleT = 0;
   if (act === 'swim') {
-    lookAt = { p: new THREE.Vector3(clamp(p.x, -0.85, 0.85), clamp(Math.max(p.y, rockH(p.x, BZ - 0.1) + 0.12), YLOW + 0.03, YTOP - 0.02), BZ - 0.1), t: 0 };
+    lookAt = { p: new THREE.Vector3(clamp(p.x, -0.85, 0.6), clamp(Math.max(p.y, rockH(p.x, BZ - 0.1) + 0.12), YLOW + 0.03, YTOP - 0.02), BZ - 0.1), t: 0 };
   } else if (act === 'hidden') {
-    lookAt = { p: new THREE.Vector3(clamp(p.x, -0.85, 0.85), clamp(Math.max(p.y, rockH(p.x, BZ - 0.1) + 0.12), YLOW + 0.03, YTOP - 0.02), BZ - 0.1), t: 0 };
+    lookAt = { p: new THREE.Vector3(clamp(p.x, -0.85, 0.6), clamp(Math.max(p.y, rockH(p.x, BZ - 0.1) + 0.12), YLOW + 0.03, YTOP - 0.02), BZ - 0.1), t: 0 };
     unhide();
   } else if (act === 'rest') {
     // 定位置からも泳いで見に来る（見終わったら、定位置のときは帰る）
-    lookAt = { p: new THREE.Vector3(clamp(p.x, -0.85, 0.85), clamp(Math.max(p.y, rockH(p.x, BZ - 0.1) + 0.12), YLOW + 0.03, YTOP - 0.02), BZ - 0.1), t: 0 };
+    lookAt = { p: new THREE.Vector3(clamp(p.x, -0.85, 0.6), clamp(Math.max(p.y, rockH(p.x, BZ - 0.1) + 0.12), YLOW + 0.03, YTOP - 0.02), BZ - 0.1), t: 0 };
     setAct('leave');
   }
 }
@@ -1134,7 +1310,9 @@ function updateFish(dt) {
         if (Math.hypot(o.x - r.x, o.z - r.z) < 0.05) { food.stopY = r.y; food.miss = 0; setAct('feedHome'); }
         else { food.stopY = 0; setAct('leave'); }
       }
-      if (mode === 'free' && restLeft <= 0) setAct('leave');
+      // 休んでいる間に、ときどき頭を上げてあたりを見回す
+      if (act === 'rest' && mode === 'free' && restLeft > 12 && Math.random() < dt / 22) startRaise(rnd(-0.5, 0.5), Math.random() < 0.5 ? rnd(3, 7) : rnd(14, 30));
+      if (act === 'rest' && mode === 'free' && restLeft <= 0) setAct('leave');
       if ((mode === 'cruise' || mode === 'hide') && actT > 0.5) setAct('leave');   // 定位置へ戻る途中で押されていたとき
     } else if (act === 'raise') {
       // 3 秒で上げて、しばらく見て、3 秒で戻す
@@ -1172,8 +1350,12 @@ function updateFish(dt) {
       homeChain(sstep(0, 1, pose.rise), pose.look, chain, sstep(0, OUT, pose.out) * OUT);
     }
   } else if (act === 'hidden') {
-    for (let i = 0; i <= NSEG; i++) chain[i].copy(hidePath[i]);
-    if (wantFood() || mode !== 'hide') unhide();               // えさが来たら出てくる
+    // 自由のとき：少し隠れてから、岩の陰から伸び上がって、しばらくくつろぐ（隠れたままのこともある）
+    const up = mode === 'free' && hideRise.on && actT > 4 && actT < hideTime - 6;
+    hideRise.k = clamp(hideRise.k + (up ? dt / 7 : -dt / 6), 0, 1);      // 7 秒かけてゆっくり上げ、6 秒で下ろす
+    if (hideRise.k > 0) hideRiseChain(sstep(0, 1, hideRise.k), hideRise.look + 0.16 * Math.sin(now * 0.23) + 0.06 * Math.sin(now * 0.61), chain);
+    else for (let i = 0; i <= NSEG; i++) chain[i].copy(hidePath[i]);
+    if (wantFood() || (mode !== 'hide' && (mode !== 'free' || lookAt || actT > hideTime))) unhide();               // えさが来たら出てくる
   } else if (act === 'unhide') {
     // 隠れた形のまま、真上へ出る
     const t = sstep(0, 1, actT / 2.6);
@@ -1199,7 +1381,12 @@ function updateFish(dt) {
     capMotion(HEAD_N + 1);   // 体の点も 1 フレームで大きく動かさない（頭は道すじどおり）
     swimming = true; speed = v;
     if (crawl.u <= 0 && actT > 0.5) {
-      if (crawl.next === 'hidden') setAct('hidden');
+      if (crawl.next === 'hidden') { setAct('hidden'); hideRise.on = Math.random() < 0.8; hideRise.k = 0; hideRise.look = rnd(-0.75, -0.2); hideTime = hideRise.on ? rnd(32, 60) : rnd(8, 20); }
+      else if (crawl.next === 'lounge') {
+        // 着いたら、そのまま力をぬいて寝そべる
+        startSwim(false); head.v = 0;
+        if (mode === 'free') { mood.kind = 'lounge'; mood.settled = true; mood.yaw0 = head.yaw; mood.t = rnd(20, 40); }
+      }
       else { pose.rise = 0; pose.look = 0; pose.out = 0; restLeft = restTime(); setAct('rest'); }
     }
   } else if (act === 'settle') {
@@ -1246,7 +1433,7 @@ function updateFish(dt) {
       // 近くまで来たら止まって、ガラスのこちら側（見ている人）をじっと見る
       if (lookAt.t > 0 || chain[0].distanceTo(target) < 0.14) { lookAt.t += dt; want = 0.015; target = tmpV.set(lookAt.p.x, lookAt.p.y, Z1 + 2); }
       else want = 0.18;
-      if (lookAt.t > 4.5 || targetT > 25) { lookAt = null; pickTarget(); }
+      if (lookAt.t > (lookAt.hold || 4.5) || targetT > 25) { lookAt = null; pickTarget(); }
     } else if (mode === 'cruise') {
       target = loopPoint(nearestLoopU(chain[0]) + 0.3, tmpV).clone(); want = 0.16;
     } else {
@@ -1254,8 +1441,40 @@ function updateFish(dt) {
       if (mode === 'free') {
         mood.t -= dt;
         if (mood.t <= 0) nextMood();
-        if (mood.kind === 'slow') want = 0.055 + 0.015 * Math.sin(now * 0.4);
-        else if (mood.kind === 'floor') want = 0.06;
+        // 速さは気分ごとに違い、泳ぎながらも不規則にゆらぐ（周期の違う波を重ねて、くり返しに見えないように）
+        want = MOODS[mood.kind].v * mood.v * (1 + 0.16 * Math.sin(now * 0.37 + mood.ph) + 0.12 * Math.sin(now * 0.83 + mood.ph * 2));
+        if (mood.kind === 'wave') target = tmpV.copy(swimTarget).setY(clamp(swimTarget.y + 0.2 * Math.sin(now * 0.75 + mood.ph), 0.15, YTOP - 0.02));
+        else if (mood.kind === 'surface' && chain[0].y > YTOP - 0.05) want = 0.03;   // 水面の近くでは、ほとんど止まる
+        else if (mood.kind === 'lounge' || mood.kind === 'drape') {
+          // 着いたら（なかなか着かないときは、その場で）力をぬいて止まる。頭だけ、ときどきゆっくり向きを変える
+          if (mood.kind === 'lounge' && mood.step === 0) {
+            if (chain[0].distanceTo(swimTarget) < 0.16 || targetT > 14) { mood.step = 1; targetT = 0; const e = loungePaths[mood.dir]; swimTarget.copy(e[e.length - 1]); }
+          } else if (mood.kind === 'lounge' && !mood.settled) {
+            if (chain[0].distanceTo(swimTarget) < 0.17) startCrawl(loungePaths[mood.dir], loungePaths[mood.dir].length - 1, 'lounge');
+            else if (targetT > 14) nextMood();          // うまく入れなかったら、ほかの気分へ
+          } else if (!mood.settled && (chain[0].distanceTo(swimTarget) < 0.16 || targetT > 14)) { mood.settled = true; mood.yaw0 = head.yaw; mood.t = rnd(16, 32); }
+          if (mood.settled) {
+            want = 0;
+            const y = mood.yaw0 + 0.22 * Math.sin(now * 0.21 + mood.ph) * Math.sin(now * 0.09);
+            target = tmpV.set(chain[0].x + Math.sin(y) * 0.5, chain[0].y, chain[0].z + Math.cos(y) * 0.5);
+          }
+        }
+        else if (mood.kind === 'spout') {
+          if (!mood.settled && nearBub(chain[0]) < 0.12 && chain[0].y > YTOP - 0.16) { mood.settled = true; mood.yaw0 = head.yaw; mood.t = rnd(7, 12); }
+          if (mood.settled) {
+            // 顔を上へ向けて、泡にゆられながら水面から出す
+            want = chain[0].y < H + 0.02 ? 0.035 : 0;
+            const y = mood.yaw0 + 0.25 * Math.sin(now * 0.5 + mood.ph);
+            target = tmpV.set(chain[0].x + Math.sin(y) * 0.1, chain[0].y + 0.3 + 0.05 * Math.sin(now * 0.9), chain[0].z + Math.cos(y) * 0.1);
+          }
+        }
+        else if (mood.kind === 'round') target = loopPoint(nearestLoopU(chain[0]) + 0.3, tmpV);
+        else if (mood.kind === 'sniff') {
+          // 鼻先を左右に振りながら、止まったり進んだり
+          const y = Math.atan2(swimTarget.x - chain[0].x, swimTarget.z - chain[0].z) + 0.5 * Math.sin(now * 1.1 + mood.ph);
+          target = tmpV.set(chain[0].x + Math.sin(y) * 0.3, swimTarget.y, chain[0].z + Math.cos(y) * 0.3);
+          want *= 0.5 + 0.7 * Math.max(0, Math.sin(now * 0.6 + mood.ph));
+        }
         else if (mood.kind === 'pause') {
           // ほとんど止まって、ゆっくり左右を見回す
           want = 0.012;
@@ -1264,19 +1483,26 @@ function updateFish(dt) {
         }
       }
       if (mode === 'free' && mood.kind === 'floor' && chain[0].distanceTo(swimTarget) < 0.15) nextMood();   // 端まで来たら、ほかの気分へ
-      if (!(mode === 'free' && mood.kind === 'pause') && (chain[0].distanceTo(swimTarget) < 0.14 || targetT > (mode === 'free' && mood.kind !== 'normal' ? 20 : 9))) pickTarget();
-      if (mode === 'free') { freeLeft -= dt; if (freeLeft <= 0) { freeLeft = night.on ? 90 + Math.random() * 60 : 40 + Math.random() * 40; setAct('gohome'); homeStep = 0; } }
+      if (!(mode === 'free' && (mood.kind === 'pause' || mood.settled)) && (chain[0].distanceTo(swimTarget) < 0.14 || targetT > (mode === 'free' && !['normal', 'dash'].includes(mood.kind) ? 20 : 9))) pickTarget();
+      if (mode === 'free') { freeLeft -= dt; if (freeLeft <= 0 && !mood.settled) { freeLeft = night.on ? rnd(80, 170) : rnd(45, 120); setAct(Math.random() < 0.25 ? 'gohide' : 'gohome'); homeStep = 0; } }
     }
     exitT -= dt;
+    const inBub = act === 'swim' && mode === 'free' && (mood.kind === 'bubble' || mood.kind === 'spout') && !lookAt && !wantFood();
+    const lazy = act === 'swim' && mode === 'free' && mood.settled && mood.kind !== 'spout' && !lookAt && !wantFood();
+    // 顔を出すあいだだけ、高さの上限をゆっくり上げ下げする
+    const up = inBub && mood.kind === 'spout' && mood.settled;
+    yTop = clamp(yTop + (up ? 0.05 : -0.04) * dt, YTOP, H + 0.035);   // 鼻先だけ出す（もっと上げると、正面からは上の灰色の板に顔がかくれる）
+    if (up && !mood.out && chain[0].y > H - 0.01) { mood.out = true; waveDrop(chain[0].x, chain[0].z, 0.05, WV.range * 0.6); sndSplash(0.3); }   // 顔が出た
+    mood.rest = approach(mood.rest, lazy ? 1 : 0, Math.min(1, dt * (lazy ? 0.35 : 1.2)));
     if (act === 'swim' || act === 'gohome' || act === 'gohide') {
       const to = target.clone().sub(chain[0]);
-      let wantYaw = Math.atan2(to.x, to.z);
+      let wantYaw = Math.atan2(to.x, to.z), nearWall = false;
       // ガラスが近ければ、早めに真ん中へ向きを変える（ガラスを見つめているときは別）
-      if (!(lookAt && lookAt.t > 0)) {
+      if (!(lookAt && lookAt.t > 0) && !lazy && !up) {
         const ah = chain[0].clone().addScaledVector(fwd(head.yaw, 0), 0.22);
-        if (Math.abs(ah.x) > BX - 0.02 || Math.abs(ah.z) > BZ - 0.02) wantYaw = Math.atan2(-chain[0].x * 0.4, -chain[0].z * 2.5);
+        if (ah.x < BX0 + 0.02 || ah.x > BX1 - 0.02 || ah.z > BZ - 0.02 || (ah.z < -BZ + 0.02 && !inBub)) nearWall = true, wantYaw = Math.atan2(((BX0 + BX1) / 2 - chain[0].x) * 0.4, -chain[0].z * 2.5);
       }
-      let wantPitch = clamp(Math.atan2(to.y, Math.hypot(to.x, to.z)), -0.7, 0.7);
+      let wantPitch = clamp(Math.atan2(to.y, Math.hypot(to.x, to.z)), -0.7, up ? 1.2 : 0.7);
       // 先を見て、岩があれば早めに頭を上げて乗り越える（いきなり押し上げられないように）
       for (const L of [0.1, 0.2, 0.3]) {
         const ah = chain[0].clone().addScaledVector(fwd(head.yaw, 0), L);
@@ -1285,26 +1511,35 @@ function updateFish(dt) {
         if (need > chain[0].y - 0.03) wantPitch = Math.max(wantPitch, clamp(Math.atan2(need - chain[0].y, L), 0, 0.9));
       }
       head.v = approach(head.v, exitT > 0 ? 0.05 : want, Math.min(1, dt * 1.2));
-      const maxTurn = exitT > 0 ? 0.35 : Math.max(0.3, head.v / 0.16);   // その場で急に向きを変えない
-      const dy = clamp(wrapA(wantYaw - head.yaw), -maxTurn * dt, maxTurn * dt);
+      const maxTurn = lazy ? 0.12 : exitT > 0 ? 0.35 : Math.max(0.3, head.v / 0.16);   // その場で急に向きを変えない
+      // 壁の前でほぼ真後ろへ向き直るときは、回り始めた向き（左・右）のまま回りきる
+      // （壁に正面から向くと、左回りと右回りが毎フレーム入れかわって、その場で動けなくなるため）
+      let dYaw = wrapA(wantYaw - head.yaw);
+      if (!nearWall || Math.abs(dYaw) < 1.8) head.side = 0;
+      else {
+        if (!head.side) head.side = Math.sign(dYaw);
+        if (Math.sign(dYaw) !== head.side) dYaw += head.side * Math.PI * 2;
+      }
+      const dy = clamp(dYaw, -maxTurn * dt, maxTurn * dt);
       head.yaw = wrapA(head.yaw + dy);
       head.pitch = approach(head.pitch, wantPitch, Math.min(1, dt * 2.2));
       // 頭はひとかたまり。えらの所（頭の後ろ）を支点に向きを変え、泳ぐ向きへ進む。首から尾はなめらかにたどる
       const hd = fwd(head.yaw, head.pitch);
       chain[HEAD_N].addScaledVector(hd, head.v * dt);
-      { const y0 = chain[HEAD_N].y; keepIn(chain[HEAD_N]);
+      if (up) { chain[HEAD_N].x += clamp(BUB_X - chain[0].x, -0.1, 0.1) * 0.35 * dt; chain[HEAD_N].z += clamp(BUB_Z + 0.04 - chain[0].z, -0.1, 0.1) * 0.35 * dt; }   // 泡の真上へ寄っていく
+      { const y0 = chain[HEAD_N].y; keepIn(chain[HEAD_N], true, yTop);
         if (chain[HEAD_N].y > y0) chain[HEAD_N].y = y0 + (chain[HEAD_N].y - y0) * 0.2; }   // 岩へはゆっくり押し上げる
       chain[0].copy(chain[HEAD_N]).addScaledVector(hd, SEG * HEAD_N);
-      { const y0 = chain[0].y; keepIn(chain[0]);
+      { const y0 = chain[0].y; keepIn(chain[0], true, yTop);
         if (chain[0].y > y0) chain[0].y = y0 + (chain[0].y - y0) * 0.2; }
       // 頭の後ろだけ押し上げられて鼻先が下を向かないよう、鼻先も合わせて上げる
-      chain[0].y = Math.min(YTOP, Math.max(chain[0].y, chain[HEAD_N].y + Math.sin(head.pitch) * SEG * HEAD_N));
+      chain[0].y = Math.min(yTop, Math.max(chain[0].y, chain[HEAD_N].y + Math.sin(head.pitch) * SEG * HEAD_N));
       { const d = chain[0].clone().sub(chain[HEAD_N]); d.setLength(SEG * HEAD_N); chain[0].copy(chain[HEAD_N]).add(d); }
       // 鼻先がガラスや水面の外へ出るなら、頭ごと内側へ戻す（頭を縮めない）
-      { const c = chain[0], o = new THREE.Vector3(c.x - clamp(c.x, -BX, BX), Math.max(0, c.y - YTOP), c.z - clamp(c.z, -BZ, BZ));
+      { const c = chain[0], o = new THREE.Vector3(c.x - clamp(c.x, BX0, BX1), Math.max(0, c.y - yTop), c.z - clamp(c.z, -BZ, BZ));
         if (o.lengthSq() > 0) { chain[0].sub(o); chain[HEAD_N].sub(o); } }
       for (let i = 1; i < HEAD_N; i++) chain[i].lerpVectors(chain[0], chain[HEAD_N], i / HEAD_N);
-      followChain();
+      if (lazy && head.v < 0.02) relaxChain(dt); else followChain();
       speed = head.v; turnRate = dt > 0 ? dy / dt : 0;
     }
   }
@@ -1334,7 +1569,15 @@ function updateFish(dt) {
     ribFast += (Math.min(1, speed / 0.25) - ribFast) * Math.min(1, dt * 2);
     ribPhase = (ribPhase + dt * (0.12 + 2.0 * ribFast)) % 1000;   // 1 秒あたりの波の数
     ribU.value.set(0.1 + 0.5 * ribFast, ribPhase, 3.5, ribH); }
-  if (biteT > 0) { biteT -= dt; fish.mesh.mouth(0.9); } else fish.mesh.mouth(0);
+  // 休んでいるとき、ときどき大きなあくび（ふだんの呼吸の口の動きはキットが付けている）。泡とたわむれるときは、ぱくぱく
+  const calm = swimming ? 1 - clamp(speed / 0.12, 0, 1) : 1;
+  const nip = act === 'swim' && mode === 'free' && mood.kind === 'bubble' && nearBub(chain[0]) < 0.12 ? 0.45 * Math.max(0, Math.sin(now * 2.1) * Math.sin(now * 0.8)) : 0;
+  breath.next -= dt;
+  if (breath.next <= 0 && calm > 0.8) { breath.yawn = 3.2; breath.next = rnd(45, 110); }
+  if (breath.yawn > 0) breath.yawn -= dt;
+  const yawn = breath.yawn > 0 ? Math.sin(Math.PI * clamp(1 - breath.yawn / 3.2, 0, 1)) ** 2 : 0;
+  if (biteT > 0) { biteT -= dt; fish.mesh.mouth(0.9); }
+  else fish.mesh.mouth(Math.max(nip, 0.7 * yawn));
   samplePath();
   // 食べるとき：口を開けると同時に、頭ごとぐっと前へ突き出して、ゆっくり戻す
   if (biteT > 0) {
@@ -1345,7 +1588,7 @@ function updateFish(dt) {
     let k = 1;
     for (let i = 0; i <= 4; i++) {
       const q = tmpV.copy(P[i]).addScaledVector(lungeDir, L);
-      if (Math.abs(q.x) > BX + 0.02 || Math.abs(q.z) > BZ + 0.02 || q.y < YLOW - 0.02 || q.y > YTOP + 0.02) k = 0;
+      if (q.x < BX0 - 0.02 || q.x > BX1 + 0.02 || Math.abs(q.z) > BZ + 0.02 || q.y < YLOW - 0.02 || q.y > YTOP + 0.02) k = 0;
     }
     if (k > 0) for (let i = 0; i < 12; i++) {
       const w = i <= 4 ? 1 : 1 - sstep(4, 11, i);              // 頭はそのまま（形を変えない）、首で伸びを受ける
@@ -1490,7 +1733,7 @@ let warmFrames = 3;
 homeChain(0, 0, chain);
 updateButtons();
 msg.textContent = '';
-window.__tank = { WV, waveDrop, waveTick, homeBase, get night() { return night; }, get caustU() { return caustU; }, mood, food, get snd() { return snd; }, dirt, get quality() { return quality; }, get perf() { return perf; }, wrinkleU, Sd, head, get exitT() { return exitT; }, swimTarget, step: (dt) => updateFish(dt), P, isLOD: (() => { let n = 0; fish.object.traverse((o) => { if (o.isLOD) n++; }); return n; })(), fish, scene, camera, controls, setMode, dropFood, tapGlass, startRaise, chain, get act() { return act; }, HOME_SNOUT, rockH };
+window.__tank = { goHide: () => { setAct('gohide'); homeStep = 0; }, motes, motePos, updateMotes, nextMood, hideRise, WV, waveDrop, waveTick, homeBase, get night() { return night; }, get caustU() { return caustU; }, mood, food, get snd() { return snd; }, dirt, get quality() { return quality; }, get perf() { return perf; }, wrinkleU, Sd, head, get exitT() { return exitT; }, swimTarget, step: (dt) => updateFish(dt), P, isLOD: (() => { let n = 0; fish.object.traverse((o) => { if (o.isLOD) n++; }); return n; })(), fish, scene, camera, controls, setMode, dropFood, tapGlass, startRaise, chain, get act() { return act; }, HOME_SNOUT, rockH };
 
 // ---- 床と岩にゆらめく光の網目（水面の波で光が集まってできる模様） ----
 const caustU = { uCaustT: { value: 0 }, uCaustK: { value: 1 }, uCaustFish: { value: 1 } };   // uCaustFish：魚にも当てるか（高画質のときだけ）
@@ -1821,6 +2064,7 @@ updateSound();
 let quality = 'hi', qPref = LITE ? 'lo' : (localStorage.getItem('moray.quality') || 'auto');   // qPref：'auto' 自動 / 'hi' 高で固定 / 'lo' 軽量で固定
 const bQ = document.getElementById('bQuality');
 function applyQuality(q) {
+  moteGeo.setDrawRange(0, q === 'lo' ? 130 : MOTE);   // 水中の粒：軽量のときは半分
   quality = q;
   const hi = q === 'hi';
   renderer.setPixelRatio(hi ? Math.min(devicePixelRatio, 1.5) : 1);   // 高解像度の画面でも重くなりすぎないように
@@ -1866,6 +2110,7 @@ applyQuality(qPref === 'auto' ? (COARSE ? 'lo' : 'hi') : qPref);
 function waveTick(dt) {
   // 波を起こす：うつぼが水面近くで動くと、その速さに応じて。泡の柱が水面に当たる所はいつも少し。たまに小さなしずく
   for (let i = 0; i < NP; i++) {
+    if (dt > 0) bodyVel[i].copy(P[i]).sub(waveP[i]).divideScalar(dt).clampLength(0, 0.4);
     const p = P[i], near = sstep(YTOP - 0.24, YTOP, p.y);
     if (near > 0 && dt > 0) {
       const v = p.distanceTo(waveP[i]) / dt;
@@ -1906,6 +2151,7 @@ renderer.setAnimationLoop(() => {
   { const g = night.on ? 1 : 0; let k = approach(night.k, g, Math.min(1, dt * 1.5)); if (Math.abs(k - g) < 0.003) k = g; if (k !== night.k) { night.k = k; applyNight(k); } }   // 夜と昼は 2 秒ほどかけて切り替える
   if (!window.__tank || !window.__tank.paused) updateFish(dt);   // paused：確かめるときに外から動かす
   updateBubbles(dt, t);
+  if (motes.visible) updateMotes(dt, t);   // クリーンのときは粒を出さない
   blue.intensity = (0.8 + Math.sin(t * 0.7) * 0.06) * (1 + 1.2 * night.k);   // 青い LED のゆらぎ（夜は強く）
   controls.update();
   // 水のかすみは、カメラが遠いほどうすく（下がって見ても、水槽の中の見え方を変えない）
