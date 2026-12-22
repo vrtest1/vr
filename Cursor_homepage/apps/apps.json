@@ -104,6 +104,14 @@
   "url": "https://vrtest1.github.io/vr/webapptest/pgod_tower/"
  },
  {
+  "dir": "abyss_diver",
+  "title": "ABYSS DIVER",
+  "cat": "game",
+  "desc": "深海がテーマの3Dピンボール。任務をこなして潜るほど、景色と音楽が変わる。スマホ対応。",
+  "thumb": "apps/thumbs/abyss_diver.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/abyss_diver/"
+ },
+ {
   "dir": "greenmoray",
   "title": "グリーンモレイ（ウツボ）の水槽",
   "cat": "3d",
