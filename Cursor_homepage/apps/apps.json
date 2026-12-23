@@ -104,6 +104,14 @@
   "url": "https://vrtest1.github.io/vr/webapptest/pgod_tower/"
  },
  {
+  "dir": "abyss_diver_neo",
+  "title": "ABYSS DIVER NEO",
+  "cat": "game",
+  "desc": "深さごとに53種の生き物が泳ぐ、ガラスの台の深海ピンボール。海の底ではメガロドンが迫ってくる。スマホ対応。",
+  "thumb": "apps/thumbs/abyss_diver_neo.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/abyss_diver_neo/"
+ },
+ {
   "dir": "abyss_diver",
   "title": "ABYSS DIVER",
   "cat": "game",
