@@ -104,6 +104,14 @@
   "url": "https://vrtest1.github.io/vr/webapptest/pgod_tower/"
  },
  {
+  "dir": "abyss_diver_neo_battle",
+  "title": "ABYSS DIVER NEO BATTLE",
+  "cat": "game",
+  "desc": "NEO の別バージョン。渦に入ると運しだいで一気に深海へ。レアな生き物が現れると、音楽が変わって戦闘が始まる。スマホ対応。",
+  "thumb": "apps/thumbs/abyss_diver_neo_battle.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/abyss_diver_neo_battle/"
+ },
+ {
   "dir": "abyss_diver_neo",
   "title": "ABYSS DIVER NEO",
   "cat": "game",
