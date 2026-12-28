@@ -60,7 +60,7 @@ class Ball {
 export class World {
   constructor() {
     this.ball = new Ball(1, 0.03, 0.25); this.time = 0; this.tick = 0; this.stun = 0; this.truce = 0; this.held = false; this.hidden = false;
-    this.onHit = this.onBump = this.onRivalFell = () => {}; this.pace = 0.36; this.clear();
+    this.onHit = this.onBump = this.onRivalFell = this.onCrushed = () => {}; this.squeeze = this.deep = 0; this.pace = 0.36; this.clear();
   }
   clear() { this.tris = []; this.boxes = []; this.tiles = []; this.winds = []; this.posts = []; this.rivals = []; this.gravity = 65; this.grip = 1; this.ride = null; }
   load(course) {
@@ -90,7 +90,7 @@ export class World {
     // Black marbles leave the place where the player is about to appear.
     this.truce = 1;
     for (const e of this.rivals) if (e.down <= 0 && Math.hypot(...sub(e.position, p)) <= 0.13) { e.down = 1.5; e.v = [0, 0, 0]; e.w = [0, 0, 0]; }
-    this.ball.reset([p[0], p[1] + drop, p[2]]); this.held = this.hidden = false; this.stun = 0; this.ride = null;
+    this.ball.reset([p[0], p[1] + drop, p[2]]); this.held = this.hidden = false; this.stun = this.squeeze = this.deep = 0; this.ride = null;
   }
   hold(hidden) { this.held = true; this.hidden = hidden; this.ball.v = [0, 0, 0]; this.ball.w = [0, 0, 0]; }
   get p() { return this.ball.p; } get q() { return this.ball.q; }
@@ -131,9 +131,17 @@ export class World {
     this.ride = under;
     if (!this.held && me.grounded) for (const w of this.winds) if (inArea(me.position, w.area)) add(me.v, w.push, S * dt);
     for (const e of this.rivals) this.think(e, dt);
-    if (!this.held) this.move(me, dt);
+    if (!this.held) { this.move(me, dt); this.pinch(dt); }
     for (const e of this.rivals) if (e.down <= 0) this.move(e, dt);
     this.marbles();
+  }
+
+  // Contacts that cannot all be solved: something moving presses the marble into a floor. A light squeeze may
+  // still pop out; the glass gives way when it is half buried, or cannot get free for 0.3 s.
+  pinch(dt) {
+    const c = this.deepest(this.ball.p), d = c && !c.id.period ? c.depth / R : 0;
+    this.squeeze = d > 0.2 ? this.squeeze + dt : 0; this.deep = d > 0.5 ? this.deep + dt : 0;
+    if (this.squeeze > 0.3 || this.deep > 0.02) { this.squeeze = this.deep = 0; this.onCrushed(); }
   }
 
   move(o, dt) {

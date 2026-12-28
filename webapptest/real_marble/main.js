@@ -202,6 +202,7 @@ function open(i, bonus) {
   show(null); enter('ready'); playMusic(s.track); say(`STAGE ${i + 1}  ${s.name}\n${KINDS[kind].name}\n指でなぞってスタート`, 1e9);
 }
 world.onBump = () => play('bump');
+world.onCrushed = () => { if (state === 'run') { breakNow = true; say('CRUNCH!', .9); } };
 world.onRivalFell = () => { if (state === 'run') { left += 3; play('checkpoint'); say('+3 SEC', 1.2); } };
 world.onHit = (speed, n, base) => {
   if (state !== 'run') return;
