@@ -128,6 +128,14 @@
   "url": "https://vrtest1.github.io/vr/webapptest/abyss_diver/"
  },
  {
+  "dir": "real_marble",
+  "title": "REAL MARBLE",
+  "cat": "game",
+  "desc": "ガラスのビー玉を指ではじいて、立体コースをゴールまで転がすゲーム。全6面、時間との勝負。スマホ対応。",
+  "thumb": "apps/thumbs/real_marble.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/real_marble/"
+ },
+ {
   "dir": "greenmoray",
   "title": "グリーンモレイ（ウツボ）の水槽",
   "cat": "3d",
