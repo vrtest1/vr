@@ -136,6 +136,14 @@
   "url": "https://vrtest1.github.io/vr/webapptest/real_marble/"
  },
  {
+  "dir": "gbracing",
+  "title": "GBRacing",
+  "cat": "game",
+  "desc": "夜の首都高を走るドット絵のレースバトル。1 人でも、8 人までの対戦でも。",
+  "thumb": "apps/thumbs/gbracing.jpg",
+  "url": "https://vrtest1.github.io/vr/webapptest/gbracing/"
+ },
+ {
   "dir": "greenmoray",
   "title": "グリーンモレイ（ウツボ）の水槽",
   "cat": "3d",
