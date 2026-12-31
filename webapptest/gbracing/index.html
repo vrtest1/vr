@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0a0814"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="夜の首都高 C1 を走るドット絵のレースゲーム。1 人でも、8 人までの対戦でも。">
+<title>GBRacing — 夜の首都高バトル</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game"><canvas id="cv"></canvas></div>
+<div id="touch" hidden>
+  <div id="steer" aria-label="ハンドル"><i></i><b></b></div>
+  <div id="pedals"><button id="tb" type="button">BRAKE</button><button id="tg" type="button">GAS</button></div>
+</div>
+<div id="tools" hidden><button id="bMap" type="button">MAP</button><button id="bBgm" type="button">BGM</button><button id="bMenu" type="button" aria-label="メニュー">II</button></div>
+
+<section id="title" class="screen"><div class="stack low">
+  <button class="main" data-go="solo" type="button">ひとりで走る</button>
+  <button data-go="multi" type="button">みんなで対戦（8人まで）</button>
+  <div class="two"><button class="plain" data-go="help" type="button">遊び方</button><button class="plain" data-go="credits" type="button">クレジット</button></div>
+</div></section>
+
+<section id="garage" class="screen" hidden><div class="panel">
+  <header><button class="back" data-back type="button">もどる</button><h2 id="gTitle">車を選ぶ</h2></header>
+  <div class="cars">
+    <button id="prev" type="button" aria-label="前の車">◀</button><canvas id="turn" width="180" height="104"></canvas><button id="next" type="button" aria-label="次の車">▶</button>
+  </div>
+  <p id="carName"></p><p id="carNote"></p>
+  <dl id="spec"></dl>
+  <div id="paints" role="group" aria-label="車の色"></div>
+  <div id="soloOpt"><span>相手</span><div class="seg" id="foes"><button data-n="1" type="button">1台</button><button data-n="3" type="button">3台</button><button data-n="7" type="button">7台</button></div></div>
+  <button class="main" id="go" type="button">スタート</button>
+</div></section>
+
+<section id="multi" class="screen" hidden><div class="panel">
+  <header><button class="back" data-back type="button">もどる</button><h2>みんなで対戦</h2></header>
+  <label>名前<input id="name" maxlength="10" autocomplete="off" spellcheck="false" placeholder="PLAYER"></label>
+  <button class="main" id="mkRoom" type="button">部屋を作る</button>
+  <div class="row"><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="部屋のコード" aria-label="部屋のコード"><button id="joinRoom" type="button">入る</button></div>
+  <p class="note" id="mMsg">部屋を作ると、友だちに送れるリンクが出ます。</p>
+</div></section>
+
+<section id="lobby" class="screen" hidden><div class="panel">
+  <header><button class="back" id="leave" type="button">抜ける</button><h2>部屋 <b id="lCode"></b></h2></header>
+  <button id="share" type="button">招待リンクを送る</button>
+  <ol id="who"></ol>
+  <button id="lCar" type="button">車を替える</button>
+  <button class="main" id="lGo" type="button">レース開始</button>
+  <p class="note" id="lMsg"></p>
+</div></section>
+
+<section id="menu" class="screen dim" hidden><div class="panel">
+  <h2 id="mTitle">一時停止</h2><p id="mSub"></p>
+  <button class="main" id="mAgain" type="button">続ける</button>
+  <button id="mFree" type="button" hidden>フリーランを続ける</button>
+  <button id="mCar" type="button">車選びへ</button>
+  <label class="slide">音量<input id="vol" type="range" min="0" max="1" step=".05"></label>
+  <label class="check"><input id="auto" type="checkbox">アクセルを自動にする（スマホ向け）</label>
+  <button class="plain" id="mQuit" type="button">タイトルへ</button>
+</div></section>
+
+<section id="help" class="screen" hidden><div class="panel">
+  <header><button class="back" data-back type="button">もどる</button><h2>遊び方</h2></header>
+  <p>前の車に離されると SP が減ります。先に 0 になった方が負け。3 人以上なら、最後まで残った人の勝ちです。</p>
+  <p>後ろから追突すると、突っ込んだ方だけ SP が減って失速します。前の車の真後ろではスリップストリームで伸びます。</p>
+  <table>
+    <tr><th></th><th>キーボード</th><th>パッド</th></tr>
+    <tr><td>アクセル</td><td>↑ / Z / W</td><td>× / R2</td></tr>
+    <tr><td>ブレーキ</td><td>↓ / X / S</td><td>□ / L2</td></tr>
+    <tr><td>ハンドル</td><td>← →</td><td>スティック / 十字</td></tr>
+    <tr><td>地図 / 曲</td><td>M / B</td><td>△ / SHARE</td></tr>
+    <tr><td>一時停止</td><td>Esc</td><td>OPTIONS</td></tr>
+  </table>
+  <p>速いときにブレーキを踏みながら曲がるとドリフトします。</p>
+  <h3>コントローラー</h3>
+  <p>USB でも Bluetooth でも使えます。<span id="padMsg"></span></p>
+  <div class="row2"><button id="padSet" type="button">ボタンを決め直す</button><button id="padReset" class="plain" type="button" hidden>最初の設定に戻す</button></div>
+</div></section>
+<section id="credits" class="screen" hidden><div class="panel">
+  <header><button class="back" data-back type="button">もどる</button><h2>クレジット</h2></header>
+  <h3>車の 3D モデル</h3>
+  <ul class="cred">
+    <li><b>S-TYPE</b><span><a href="https://sketchfab.com/3d-models/toyota-supra-mk-iv-1994-eb9bb1eb41db431cb078088ae1ce45f8" target="_blank" rel="noopener">Toyota Supra MK IV</a><br>作者: <a href="https://sketchfab.com/Bexxie" target="_blank" rel="noopener">Martin Trafas</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>）</span></li>
+    <li><b>N-TYPE</b><span>Honda NSX 1990<br>作者: <a href="https://sketchfab.com/Lexyc16" target="_blank" rel="noopener">Lexyc16</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>）</span></li>
+    <li><b>F-TYPE</b><span>Nissan Fairlady Z S30 / 240Z<br>作者: <a href="https://sketchfab.com/Lexyc16" target="_blank" rel="noopener">Lexyc16</a>（<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>）</span></li>
+    <li><b>13-TYPE</b><span>Nissan Silvia S13<br>作者: <a href="https://sketchfab.com/Lexyc16" target="_blank" rel="noopener">Lexyc16</a>（<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>）</span></li>
+    <li><b>G-TYPE</b><span>Nissan Skyline R32 GT-R<br>作者: <a href="https://sketchfab.com/Lexyc16" target="_blank" rel="noopener">Lexyc16</a>（<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>）</span></li>
+    <li><b>P-TYPE</b><span>Porsche 911 (930) Turbo<br>作者: <a href="https://sketchfab.com/Lexyc16" target="_blank" rel="noopener">Lexyc16</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>）</span></li>
+  </ul>
+  <p class="note">Sketchfab で公開されているモデルを、ドット絵に描き直して使っています。すばらしいモデルをありがとうございます。</p>
+  <h3>コース</h3>
+  <p class="note">首都高 C1 の形: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></p>
+  <h3>対戦の通信</h3>
+  <p class="note"><a href="https://github.com/dmotz/trystero" target="_blank" rel="noopener">Trystero</a>（MIT）</p>
+  <p class="note">個人が作った無料のゲームで、自動車メーカーとは関係ありません。</p>
+</div></section>
+<p id="toast" role="status"></p>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
