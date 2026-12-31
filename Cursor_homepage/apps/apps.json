@@ -16,14 +16,6 @@
   "url": "https://vrtest1.github.io/vr/webapptest/Nur_multi/"
  },
  {
-  "dir": "musespark_racing",
-  "title": "MuseSpark OutRun",
-  "cat": "game",
-  "desc": "夕日の海岸線を走る、疑似3Dのレトロなレースゲーム。",
-  "thumb": "apps/thumbs/musespark_racing.jpg",
-  "url": "https://vrtest1.github.io/vr/webapptest/musespark_racing/"
- },
- {
   "dir": "tankAR",
   "title": "バトルシティー 3D WebXR",
   "cat": "game",
