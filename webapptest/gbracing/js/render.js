@@ -8,7 +8,7 @@ export const PAINTS = [null, [214, 32, 49], [226, 228, 236], [34, 54, 140], [222
 const STOCK = [1, 2, 3, 4, 5, 6];
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), css = (c) => `rgb(${c.map((v) => Math.round(v)).join()})`;
 const cv = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); const g = c.getContext('2d', { willReadFrequently: false }); g.imageSmoothingEnabled = false; return [c, g]; };
-const load = (n) => new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ng(new Error(n)); i.src = `assets/${n}.png`; });
+const load = (n) => new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ng(new Error(n)); i.src = `assets/${n}.png?v=2`; });
 const IMG = {};
 export async function loadArt() {
   const names = ['logo', 'titlecar', 'tower', 'signs', 'traffic', ...D.zones.map((_, i) => 'sky' + i), ...D.cars.map((c) => 'car_' + c.key)];
@@ -31,8 +31,8 @@ export function carSheet(model, paint) {
 }
 /** 車を描く。yaw = 度 (+ = 左向き)。x, y = 地面の真ん中 */
 export function drawCar(g, car, x, y, s, yaw, brake) {
-  const m = carSheet(car.model, car.paint)[brake ? 1 : 0], k = s > .6 ? 0 : s > .27 ? 1 : 2, f = 1 << k, fr = Math.min(8, Math.round(Math.abs(yaw) / 6)), w = 160 * s, h = 96 * s, base = D.cars[car.model].base * s;
-  g.save(); g.translate(Math.round(x), Math.round(y - base)); if (yaw < 0) g.scale(-1, 1);
+  const m = carSheet(car.model, car.paint)[brake ? 1 : 0], k = s > .6 ? 0 : s > .27 ? 1 : 2, f = 1 << k, n = Math.min(8, Math.round(Math.abs(yaw) / 6)), fr = n && yaw < 0 ? 8 + n : n, w = 160 * s, h = 96 * s, base = D.cars[car.model].base * s;
+  g.save(); g.translate(Math.round(x), Math.round(y - base));
   g.drawImage(m[k], fr * 160 / f, 0, 160 / f, 96 / f, Math.round(-w / 2), 0, Math.max(3, Math.round(w)), Math.max(2, Math.round(h))); g.restore();
 }
 // ---------------------------------------------------------------- 文字 (GBC と同じ 5x7)
